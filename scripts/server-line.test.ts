@@ -225,14 +225,8 @@ describe("the line's stores' migrations, which packing a release holds to their 
 		]);
 	});
 
-	it("are each recorded as shipped, as the line ships them, but for one that was never released", async () => {
-		// Connect's first revision is still being built, so no store of its was ever kept, and its
-		// migrations are free. Packing a release refuses until its revision and they are frozen.
-		const { openRevisions } = serverLine(ROOT);
-
-		const released = Object.entries(FOLDERS).filter(([name]) => openRevisions?.[name] !== 1);
-
-		expect(await unshippedIn(Object.fromEntries(released))).toEqual([]);
+	it("are each recorded as shipped, as the line ships them", async () => {
+		expect(await unshippedIn(FOLDERS)).toEqual([]);
 	});
 
 	it("are refused where one isn't recorded, or is recorded otherwise, naming the package and the migration", async () => {

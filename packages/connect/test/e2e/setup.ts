@@ -21,6 +21,11 @@ const PEOPLE = {
 		inbox: "bo-inbox-0123456789abcdef0123456789abcdef0123",
 		agents: "bo-agents-0123456789abcdef0123456789abcdef012",
 	},
+	/** Nobody's devices: every file shares one Worker, and no test may register one of theirs. */
+	di: {
+		inbox: "di-inbox-0123456789abcdef0123456789abcdef0123",
+		agents: "di-agents-0123456789abcdef0123456789abcdef012",
+	},
 } as const;
 
 /** The key the Worker makes passes with, for these tests alone. */

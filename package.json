@@ -10,7 +10,7 @@
 		"lint": "oxlint --deny-warnings",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
-		"test": "vitest run scripts tools/architecture tools/safe-messages tools/storage && pnpm -r test",
+		"test": "vitest run scripts tools/architecture tools/safe-messages tools/storage && pnpm -r --workspace-concurrency=1 test",
 		"test:tla": "pnpm --filter @loopbacktools/server test:tla",
 		"build": "pnpm -r build",
 		"pack:release": "node scripts/pack-release.ts",

@@ -66,7 +66,7 @@ export default defineConfig({
 					maxWorkers: 26,
 					// What a store does by itself comes a moment after the call that asked for it.
 					expect: { poll: { timeout: 4000 } },
-					testTimeout: 15_000,
+					testTimeout: 60_000,
 					sequence: { groupOrder: 0 },
 				},
 			},

@@ -1,0 +1,96 @@
+name: Gate
+
+# **The full gate: what has to be green on `main` and before a release.** `ci.yml` and `release.yml`
+# both call it, so a release is held to what every push is. Connect's tests need Node 26 or later
+# (docs/connect.md).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # Everything but the tests.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      # **No known advisory goes unanswered.** It fails on any the lockfile resolves, but for those
+      # accepted in pnpm-workspace.yaml's `auditConfig.ignoreGhsas`, each with why it can't be fixed.
+      - run: pnpm audit
+
+      # **Generate first.** The server's routes, tools and schemas are generated from the contract and
+      # aren't committed, so a fresh clone fails to typecheck or build until they are.
+      - run: pnpm generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+
+  # **The tests, in parts, each on a machine of its own.** A package's test files start at once, each
+  # Worker's in a runtime of its own that takes 300 to 500 MB. The parts are cut so that no more than
+  # ten start at once, by vitest's `--shard`, which puts each file in exactly one part. A package that
+  # grows gets another part here.
+  tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: root, contract and client
+            run: pnpm exec vitest run scripts tools/architecture tools/safe-messages tools/storage && pnpm --filter @loopbacktools/contract --filter @loopbacktools/client --workspace-concurrency=1 test
+          - name: server 1 of 5
+            run: pnpm --filter @loopbacktools/server types && pnpm --filter @loopbacktools/server exec vitest run --shard=1/5
+          - name: server 2 of 5
+            run: pnpm --filter @loopbacktools/server types && pnpm --filter @loopbacktools/server exec vitest run --shard=2/5
+          - name: server 3 of 5
+            run: pnpm --filter @loopbacktools/server types && pnpm --filter @loopbacktools/server exec vitest run --shard=3/5
+          - name: server 4 of 5
+            run: pnpm --filter @loopbacktools/server types && pnpm --filter @loopbacktools/server exec vitest run --shard=4/5
+          - name: server 5 of 5
+            run: pnpm --filter @loopbacktools/server types && pnpm --filter @loopbacktools/server exec vitest run --shard=5/5
+          - name: connect 1 of 3
+            run: pnpm --filter @loopbacktools/connect types && pnpm --filter @loopbacktools/connect exec vitest run --project '!e2e' --shard=1/3
+          - name: connect 2 of 3
+            run: pnpm --filter @loopbacktools/connect types && pnpm --filter @loopbacktools/connect exec vitest run --project '!e2e' --shard=2/3
+          - name: connect 3 of 3
+            run: pnpm --filter @loopbacktools/connect types && pnpm --filter @loopbacktools/connect exec vitest run --project '!e2e' --shard=3/3
+          - name: connect e2e
+            run: pnpm --filter @loopbacktools/connect types && pnpm --filter @loopbacktools/connect exec vitest run --project e2e
+          - name: messages 1 of 2
+            run: pnpm --filter @loopbacktools/messages types && pnpm --filter @loopbacktools/messages exec vitest run --project '!e2e' --shard=1/2
+          - name: messages 2 of 2
+            run: pnpm --filter @loopbacktools/messages types && pnpm --filter @loopbacktools/messages exec vitest run --project '!e2e' --shard=2/2
+          - name: messages e2e
+            run: pnpm --filter @loopbacktools/messages types && pnpm --filter @loopbacktools/messages exec vitest run --project e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm generate
+      # How much memory is in use and how many of Workers' runtimes run, every two seconds, for the last step to say.
+      - run: |
+          nohup sh -c 'while :; do echo "$(awk "/^MemTotal/ { t = \$2 } /^MemAvailable/ { a = \$2 } /^SwapTotal/ { s = \$2 } /^SwapFree/ { f = \$2 } END { print int((t - a) / 1024), int((s - f) / 1024) }" /proc/meminfo) $(pgrep -c workerd)"; sleep 2; done' > "$RUNNER_TEMP/memory" 2>&1 &
+      - run: ${{ matrix.run }}
+      - if: always()
+        run: |
+          nproc; free -m
+          awk '$1 > m { m = $1; w = $3 } $2 > s { s = $2 } $3 > n { n = $3 } END { print "The most memory in use: " m " MB, with " w + 0 " runtimes; the most swap: " s + 0 " MB; the most runtimes: " n + 0 "; seen " NR " times" }' "$RUNNER_TEMP/memory"

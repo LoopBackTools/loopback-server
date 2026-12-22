@@ -1,7 +1,7 @@
 import { describe, expect, inject, it } from "vitest";
 
 const origin = inject("origin");
-const { ada, bo } = inject("people");
+const { ada, bo, di } = inject("people");
 
 const ask = async (path: string, token?: string, init: RequestInit = {}) =>
 	fetch(`${origin}${path}`, {
@@ -19,8 +19,8 @@ const answer = async (response: Response) => ({
 
 describe("self-hosted Loopback with Connect in it", () => {
 	it("answers the inbox's calls as it did, and Connect's beside them", async () => {
-		const asks = await ask("/api/v1/snapshot", ada.inbox);
-		const devices = await ask("/connect/v1/devices", ada.inbox);
+		const asks = await ask("/api/v1/snapshot", di.inbox);
+		const devices = await ask("/connect/v1/devices", di.inbox);
 
 		expect(asks.status).toBe(200);
 		expect(devices.status).toBe(200);

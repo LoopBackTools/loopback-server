@@ -1,7 +1,7 @@
 # Loopback Connect
 
-**Status:** being built. Its contract's first revision is open, so anything here can still change, and no
-release has it yet.
+**Status:** built, and in the server line from 0.13.0, released at the line's version. Its contract's first
+revision is closed: it stays served, and later revisions only add to it.
 
 Connect is how a person's devices find their Macs, pair with them, and are removed. It carries nothing
 else: what a phone and a Mac say to each other goes straight between them, sealed, and never through here.
@@ -13,10 +13,16 @@ else: what a phone and a Mac say to each other goes straight between them, seale
 - **Adding a device** takes a device that is already on the list. It signs the new one's own keys, and the
   Mac checks that itself. A service that lies can stop a pairing. It can't finish one.
 - **Removing a device** is an order the service hands to every Mac. Each signs that it was done.
-- **What two devices say while they pair** passes through as it is. The people compare the digits on both
-  screens, which no one in between can make match.
+- **What two devices say while they pair** passes through as it is. The new device shows six digits, and the
+  person types them on the device that is on the list already. Someone in between could make them match only by
+  luck, one time in a million, and digits that don't match end the pairing. A new device that scanned the
+  other's square code knows by it that it has the right one. One that didn't scan has the person type three
+  digits back on it, and there luck is one time in a thousand. Each pairing takes one try, and an app should
+  let a device open no more than five in an hour.
 - **A service that has been broken into** learns a person's devices: their names, their public keys,
-  when each was last seen, and where each Mac is reached. It learns nothing that opens a Mac.
+  when each was last seen, and where each Mac is reached. It learns nothing that opens a Mac. It can also keep
+  a removal from a Mac, or say on the web that one was done when it wasn't. An app on a paired device can
+  tell, as it checks the Mac's own signature. A sign-in on the web can't.
 
 It belongs to a person, not a workspace. Each has one Durable Object, with its own SQLite, made by the
 first device they register.
@@ -36,8 +42,15 @@ agree on, whatever it is written in.
 
 ## Adding it to a deployment of your own
 
+This is the service alone. The Macs and phones need an app that speaks its contract, and none is in this
+repository.
+
 Self-hosted Loopback is one Worker. Connect goes in the same one, beside the inbox's edge.
-`packages/connect/dev` is this, whole and tested.
+`packages/connect/dev` is this, whole and tested. Install it at the version of the server beside it:
+
+```sh
+pnpm add @loopbacktools/connect
+```
 
 **1. The Worker** hands Connect its own paths, and exports its store:
 
@@ -57,7 +70,8 @@ export default {
 export class ConnectStore extends connectStore<Env>({}) {}
 ```
 
-**2. `callersOf` says who a request is from,** by the gate the inbox is behind. **It must refuse a token a
+**2. `callersOf` says who a request is from,** by the gate the inbox is behind, which `gateFrom(env)` stands
+for above: put your own there. **It must refuse a token a
 person's agents hold.** An agent has no business adding or removing a device:
 
 ```ts
@@ -65,7 +79,9 @@ const callersOf =
 	(gate: Gate): Callers =>
 	(request) =>
 		gate.authenticate(request).pipe(
-			Effect.mapError(() => new Unauthorized({})),
+			Effect.mapError(
+				({ challenge }) => new Unauthorized(challenge === undefined ? {} : { challenge }),
+			),
 			Effect.catchDefect((defect) =>
 				defect instanceof RetryLater ? Effect.fail(new CannotSay()) : Effect.die(defect),
 			),
@@ -137,8 +153,9 @@ such a wait unlikely and doesn't rule it out, as Cloudflare lets a Worker go ove
 stopped gets Cloudflare's error 1102. So look at your Worker's longest calls first, under "CPU time" in its metrics,
 and stay well above them.
 
-Node 22 and its tools are enough to build and serve it. Only Connect's own tests need Node 24 or later, as they
-make such keys, which a server never does.
+Node 22 and its tools are enough to build and serve it. Only Connect's own tests need Node 26 or later, as they make
+such keys, which a server never does, and as they run Connect's code outside a Worker, whose runtime reads and writes
+base64 and hex by itself. Node 24 doesn't.
 
 A deployment that serves the inbox as its assets also adds Connect's `WORKER_FIRST` to the paths that go to
 the Worker before a file is looked for.

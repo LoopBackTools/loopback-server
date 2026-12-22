@@ -137,6 +137,8 @@ overrides:
   '@cloudflare/vite-plugin>ws': 8.23.0
   miniflare>ws: 8.23.0
 
+pnpmfileChecksum: sha256-/DBIqz5qXlZMX8+69TiRVX9jQKQZ9zZT+MjZG+ttX7Q=
+
 importers:
 
   .:

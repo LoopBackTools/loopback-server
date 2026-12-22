@@ -12,31 +12,7 @@ permissions:
 
 jobs:
   gate:
-    runs-on: ubuntu-latest
-    # The gate takes about 11 minutes. One that never ends is stopped here, not by GitHub at six hours.
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.23.0
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      # **No known advisory goes unanswered.** It fails on any the lockfile resolves, but for those
-      # accepted in pnpm-workspace.yaml's `auditConfig.ignoreGhsas`, each with why it can't be fixed.
-      - run: pnpm audit
-
-      # **Generate first.** The server's routes, tools and schemas are generated from the contract and
-      # aren't committed, so a fresh clone fails to typecheck or build until they are.
-      - run: pnpm generate
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm test
+    uses: ./.github/workflows/gate.yml
 
   # The core's models (packages/server/tla), which try every order of a design's steps. Their result
   # doesn't decide the gate yet: the checker is new, and a model is trusted once it has run a month

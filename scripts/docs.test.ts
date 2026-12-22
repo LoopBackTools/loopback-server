@@ -246,6 +246,21 @@ describe("Connect's entry points", () => {
 	});
 });
 
+describe("the callers Connect's page writes", () => {
+	it("are the tested ones, line for line, but for what a comment says", () => {
+		const page = readFileSync(join(root, "docs/connect.md"), "utf8");
+		const [, written] = /```ts\n(const callersOf =\n.*?)```/s.exec(page) ?? [];
+		const source = readFileSync(join(root, "packages/connect/dev/callers.ts"), "utf8");
+
+		const tested = source
+			.slice(source.indexOf("export const callersOf"))
+			.replace("export ", "")
+			.replaceAll(/^\s*\/\/.*\n/gm, "");
+
+		expect(written).toBe(tested);
+	});
+});
+
 describe("the contract's entry points", () => {
 	it("are each named in its README", () => {
 		const readme = read("packages/contract/README.md");

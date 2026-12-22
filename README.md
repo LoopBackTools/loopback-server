@@ -28,6 +28,8 @@ pnpm install
 pnpm generate && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build
 ```
 
+`pnpm test` needs Node 26 or later, as Connect's tests do.
+
 `pnpm format` writes the formatting. `pnpm pack:release` packs the five packages and the release
 manifest into `release/`, from a clean checkout. `pnpm freeze:migrations`, in the server and in
 Messages, records their stores' migrations as shipped (`tools/migrations`), each in the commit that

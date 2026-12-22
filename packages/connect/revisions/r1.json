@@ -1,0 +1,4678 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Loopback Connect",
+    "description": "Loopback Connect: how a person's devices find their Macs, pair with them, and are removed.\n\nThe service can take access away, and never give it. Who may reach a Mac is a list inside that Mac,\nand no message here can add to it: an approval is signed by a device already on the list, over the\nnew device's keys, and the Mac checks it itself. What passes between two devices while they pair is\npassed on unread.\n\nTwo kinds of caller. A person calls with a Connect token from their sign-in, and a Mac signs each of\nits calls with its machine key, as an HTTP Message Signature (RFC 9421) labelled `connect` over\n`@method`, `@target-uri` and, with a body, `content-digest`, with `created`, `nonce`, `keyid` (the\npublic key itself), `alg=\"ml-dsa-87\"` and `tag=\"loopback-connect-1\"`. Beside it goes the Mac's\npass, in `Loopback-Connect-Pass-Token`. It is checked first, and without a good one the call goes no further.\n\nA refusal is a `Problem`, with its code in `Loopback-Connect-Refusal` too. Every response names the\nlatest revision of this contract the server knows in `Loopback-Connect-Revision`. A revision only\never adds, and every released one stays served, since an installed app can't reload as a page can. A\nreader passes over a field or a message it doesn't know.\n\nThe WebSockets close with 4001 when the Mac is updating, so connect again; 4002 when the other side\nleft the pairing window, and 4003 when its time is up, so start again with a new window; 4004 when a\nnewer connection from the same Mac took over, with the `nonce` of the call that opened it as the\nreason, so don't connect again by yourself unless it was your own; 4005 when a\nmessage couldn't be read, so connect again, waiting longer each time; 4006 when this Mac was\nremoved, so don't connect again until the person adds it back; and 4009 when this Mac said more than\n120 messages in a minute, so connect again, waiting longer each time. Its answers to removals it was\nsent, and its `ping`s, aren't counted. They close with 1011 (RFC 6455) when something went wrong on the\nserver, or when a Mac left something it was sent unanswered for a minute, so connect again.",
+    "version": "r1"
+  },
+  "tags": [
+    {
+      "name": "Person"
+    },
+    {
+      "name": "Mac"
+    }
+  ],
+  "paths": {
+    "/devices": {
+      "get": {
+        "operationId": "Person_devices",
+        "description": "The person's devices, open windows and removals. The web may ask too.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Devices"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "Person_register",
+        "description": "Registers a device. Only ever adds: an id already registered with anything different is refused,\nand the same device again gets the same answer. One sign-in registers 20 Macs a day at most.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registered"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Registration"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/removals": {
+      "post": {
+        "operationId": "Person_remove",
+        "description": "Removes a device, from every Mac or from one. Removing a Mac from every Mac forgets it here at once.\nThe web may remove a registered device from every Mac, and nothing else.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Removals"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/removals/{order}": {
+      "get": {
+        "operationId": "Person_removal",
+        "description": "What a Mac answered a finished removal with, names included. One that still waits has no answer, and\nneither has one that is unknown or no longer kept. The web may ask too.",
+        "parameters": [
+          {
+            "name": "order",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/address": {
+      "put": {
+        "operationId": "Mac_setAddress",
+        "description": "Sets an address of the person's own. A tunnel of ours for this Mac is then removed.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddressRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/live": {
+      "get": {
+        "operationId": "Mac_live",
+        "description": "The Mac's one WebSocket. It sends `FromMac` and is sent `ToMac`, the last `seen` always first.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Informational"
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/macs": {
+      "get": {
+        "operationId": "Mac_macs",
+        "description": "Where the person's other Macs are, for agents' calls between them.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtherMacs"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/tunnel": {
+      "post": {
+        "operationId": "Mac_makeTunnel",
+        "description": "Starts making a tunnel of ours for this Mac.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The request has been accepted for processing, but processing has not yet completed."
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "Mac_tunnel",
+        "description": "How the tunnel is coming along, and its address and key when it is ready.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tunnel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "Mac_removeTunnel",
+        "description": "Removes the tunnel.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/tunnel/move": {
+      "post": {
+        "operationId": "Mac_moveTunnel",
+        "description": "Moves the Mac to a new address, after it removed a device. The new tunnel is made first, and the\nold one goes once the Mac's `state` names the new address.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The request has been accepted for processing, but processing has not yet completed."
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/tunnel/replace": {
+      "post": {
+        "operationId": "Mac_replaceTunnelKey",
+        "description": "Replaces the tunnel's key. From then on no new connection reaches whoever held the old one. One that is\nopen may go on: only the devices at its ends close it. The answer is always `ready` with the new key.\nWhere there is no ready tunnel nothing was changed, and it is refused with `retry_later`.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tunnel"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/waiting": {
+      "post": {
+        "operationId": "Mac_waiting",
+        "description": "Something on this Mac needs the person. Their phone is told which Mac by its id, and nothing more.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The request has been accepted for processing, but processing has not yet completed."
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaitingRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/stores/{store}/waiting/{waiting}": {
+      "delete": {
+        "operationId": "Mac_settled",
+        "description": "It no longer does.",
+        "parameters": [
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "waiting",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "There is no content to send for this request, but the headers may be useful. "
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The deployment lacks something this call needs, as what it takes to check a signature. It is an answer\nlike any other of ours, and says nothing of the caller.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Mac"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": [],
+            "PassAuth": []
+          }
+        ]
+      }
+    },
+    "/windows": {
+      "post": {
+        "operationId": "Person_openWindow",
+        "description": "Opens a pairing window, for 5 minutes and one try.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The request has succeeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowOpened"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WindowRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/windows/{window}/live": {
+      "get": {
+        "operationId": "Person_pair",
+        "description": "A pairing window's WebSocket. With the seat you are its holder, and without it the first to come is\nthe joiner and nobody else can be. Each message is passed to the other side as it came.",
+        "parameters": [
+          {
+            "name": "window",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$"
+            }
+          },
+          {
+            "name": "Loopback-Connect-Seat-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Informational"
+          },
+          "400": {
+            "description": "The server could not understand the request due to invalid syntax.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access is unauthorized.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Loopback-Connect-Now": {
+                "required": false,
+                "description": "With `signature.clock`: the body's `now`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access is forbidden.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The server cannot find the requested resource.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the current state of the server.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Client error",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable.",
+            "headers": {
+              "Loopback-Connect-Refusal": {
+                "required": true,
+                "description": "The body's `code`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Person"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Address": {
+        "type": "string",
+        "maxLength": 255,
+        "pattern": "^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::(?!443$)(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$",
+        "description": "Where a Mac's door is: an `https://` address, with nothing after the host but a port."
+      },
+      "AddressRequest": {
+        "type": "object",
+        "required": [
+          "way",
+          "address"
+        ],
+        "properties": {
+          "way": {
+            "$ref": "#/components/schemas/OwnWay"
+          },
+          "address": {
+            "$ref": "#/components/schemas/Address"
+          }
+        }
+      },
+      "Alg": {
+        "oneOf": [
+          {
+            "const": "ML-DSA-87"
+          }
+        ],
+        "description": "The kinds of key a device may have, all of its keys being of one. This is what the service takes. Where\nit says what a device has, `alg` is plain text, as that may be a kind a later revision took."
+      },
+      "Approved": {
+        "type": "object",
+        "required": [
+          "type",
+          "signatures",
+          "macs",
+          "signature"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "approved"
+            ]
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/Signatures"
+          },
+          "macs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovedMac"
+            },
+            "maxItems": 16
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature",
+            "description": "The holder's approval key over `loopback-connect/macs/1`, the transcript, each Mac in turn."
+          }
+        },
+        "description": "The holder's answer: its own proof, and the Macs the joiner may now reach."
+      },
+      "ApprovedMac": {
+        "type": "object",
+        "required": [
+          "id",
+          "alg",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "alg": {
+            "type": "string",
+            "description": "What kind its keys are."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "description": "A Mac that added the joiner, by its true id, which is all it takes to know its key by."
+      },
+      "Commit": {
+        "type": "object",
+        "required": [
+          "type",
+          "commit"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "commit"
+            ]
+          },
+          "commit": {
+            "$ref": "#/components/schemas/Hash"
+          }
+        },
+        "description": "First from each side: SHA-256 over `loopback-connect/commit/1`, its statement, its random bytes."
+      },
+      "Device": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "alg",
+          "registeredAt",
+          "leaving"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "alg": {
+            "type": "string",
+            "description": "What kind its keys are, the keys themselves being nobody's to take from here: pairing gives a Mac's\ntrue id. A reader names a device whose kind it doesn't know, offers to remove it, and does nothing else\nwith it."
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leaving": {
+            "type": "boolean",
+            "description": "True while a removal of it waits for a Mac."
+          },
+          "signIn": {
+            "type": "string",
+            "description": "Which of the person's sign-ins registered it last, so that ending one can offer to remove what it\nadded. It opens nothing."
+          },
+          "mac": {
+            "$ref": "#/components/schemas/MacState",
+            "description": "On a Mac."
+          }
+        },
+        "description": "A registered device."
+      },
+      "DeviceId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+        "description": "A device's id: the RFC 7638 thumbprint of a Mac's machine key, or of a phone's person's key. It is the\nSHA-256 of `{\"alg\":\"ML-DSA-87\",\"kty\":\"AKP\",\"pub\":\"<the key>\"}`, so it covers the key's kind too."
+      },
+      "Devices": {
+        "type": "object",
+        "required": [
+          "store",
+          "devices",
+          "windows",
+          "removals"
+        ],
+        "properties": {
+          "store": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The address of the person's store. A device signs it when it registers. It opens nothing."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Window"
+            }
+          },
+          "removals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Removal"
+            }
+          }
+        },
+        "description": "A person's devices, and all that is under way between them."
+      },
+      "FromMac": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/StateMessage"
+          },
+          {
+            "$ref": "#/components/schemas/RemovedMessage"
+          }
+        ],
+        "description": "What a Mac sends the service. A text `ping` is answered `pong`, and isn't one of these."
+      },
+      "Hash": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+        "description": "A SHA-256, as base64url without padding: a print of a list, a commitment."
+      },
+      "Kept": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "kept"
+            ]
+          }
+        },
+        "description": "The joiner kept it."
+      },
+      "Keys": {
+        "type": "object",
+        "required": [
+          "alg",
+          "person",
+          "approval"
+        ],
+        "properties": {
+          "alg": {
+            "$ref": "#/components/schemas/Alg",
+            "description": "What kind they are. Read it first: keys of another kind have another length."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PublicKey",
+            "description": "Says it is the person's own app calling. A phone's id is this key's."
+          },
+          "approval": {
+            "$ref": "#/components/schemas/PublicKey",
+            "description": "Approves a new device, with a face, a finger or a password."
+          },
+          "machine": {
+            "$ref": "#/components/schemas/PublicKey",
+            "description": "Says it is this Mac. A Mac's id is this key's."
+          }
+        },
+        "description": "A device's public keys. A Mac has all three and a phone has no machine key."
+      },
+      "Kind": {
+        "oneOf": [
+          {
+            "const": "mac"
+          },
+          {
+            "const": "phone"
+          }
+        ],
+        "description": "What a device is. A reader shows a device of a kind it doesn't know by its name, offers to remove it,\nand does nothing else with it."
+      },
+      "MacDoing": {
+        "oneOf": [
+          {
+            "const": "awake"
+          },
+          {
+            "const": "asleep"
+          },
+          {
+            "const": "updating"
+          }
+        ],
+        "description": "What a Mac is doing. The service takes one it doesn't know for `awake`, and stays connected."
+      },
+      "MacState": {
+        "type": "object",
+        "required": [
+          "presence"
+        ],
+        "properties": {
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last heard from, if it ever was."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of its daemon."
+          },
+          "way": {
+            "$ref": "#/components/schemas/Way"
+          },
+          "address": {
+            "type": "string",
+            "description": "Where its door is. The web isn't told."
+          },
+          "pass": {
+            "$ref": "#/components/schemas/Pass",
+            "description": "What it shows with every call, for its own app to hand it. The web isn't told."
+          }
+        },
+        "description": "What the service knows of a Mac, as the Mac last said."
+      },
+      "MadeId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{32}$"
+      },
+      "Order": {
+        "type": "object",
+        "required": [
+          "id",
+          "mac"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "mac": {
+            "$ref": "#/components/schemas/DeviceId"
+          }
+        },
+        "description": "An order for one Mac."
+      },
+      "OtherMac": {
+        "type": "object",
+        "required": [
+          "id",
+          "registeredAt",
+          "presence"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "Worked out from its keys, so it is how a Mac is known, and nothing it says of itself is."
+          },
+          "registeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "One with another time than it had was removed since, and registered again: it counts as gone."
+          },
+          "presence": {
+            "$ref": "#/components/schemas/Presence"
+          },
+          "lastSeen": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was last heard from, if it ever was."
+          },
+          "address": {
+            "type": "string",
+            "description": "Where it is reached, if it is."
+          }
+        },
+        "description": "Another Mac of the same person's, as a Mac is told of it: where it is, and whether it can be reached."
+      },
+      "OtherMacs": {
+        "type": "object",
+        "required": [
+          "macs"
+        ],
+        "properties": {
+          "macs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherMac"
+            }
+          }
+        },
+        "description": "A person's Macs, but for the one that asks. Nothing here names one, or says anything of a phone."
+      },
+      "OwnWay": {
+        "oneOf": [
+          {
+            "const": "your-account"
+          },
+          {
+            "const": "your-address"
+          }
+        ],
+        "description": "How a Mac is reached when it isn't through our tunnel."
+      },
+      "PairingMessage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Commit"
+          },
+          {
+            "$ref": "#/components/schemas/Reveal"
+          },
+          {
+            "$ref": "#/components/schemas/Proof"
+          },
+          {
+            "$ref": "#/components/schemas/Approved"
+          },
+          {
+            "$ref": "#/components/schemas/Kept"
+          },
+          {
+            "$ref": "#/components/schemas/Refused"
+          }
+        ],
+        "description": "What two devices send each other through a window, at most 64 KB each and 4 from each side. The\nservice passes them on as they came and doesn't read them."
+      },
+      "Pass": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+        "description": "A Mac's pass, as base64url without padding: an HMAC-SHA-256 over `loopback-connect/pass/1`, the store's\naddress and the Mac's machine key, by a key only the service has. It isn't a secret, as it does nothing\nwithout the machine key it was made for."
+      },
+      "Presence": {
+        "oneOf": [
+          {
+            "const": "online"
+          },
+          {
+            "const": "asleep",
+            "description": "It said it was going to sleep."
+          },
+          {
+            "const": "updating",
+            "description": "It is installing an update, for at most 5 minutes."
+          },
+          {
+            "const": "offline",
+            "description": "Not heard from in the last 75 seconds."
+          }
+        ],
+        "description": "Whether a Mac can be reached now. A reader takes one it doesn't know as unknown."
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "One of `ProblemCode`, or a later revision's."
+          },
+          "message": {
+            "type": "string",
+            "description": "What happened, in words. It names no person, device or address."
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "description": "With `rate.limited` or `retry_later`."
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With `signature.clock`: our time, so the Mac can correct for its own."
+          }
+        },
+        "description": "Why a request was refused."
+      },
+      "ProblemCode": {
+        "oneOf": [
+          {
+            "const": "request.invalid",
+            "description": "A request the contract doesn't take."
+          },
+          {
+            "const": "request.timeout",
+            "description": "A request whose body hadn't all arrived after 30 seconds. It wasn't acted on, and may be made again."
+          },
+          {
+            "const": "not_found",
+            "description": "A path no route serves, or a store, window or device that isn't there."
+          },
+          {
+            "const": "auth.unauthorized",
+            "description": "No sign-in, or one the deployment doesn't take."
+          },
+          {
+            "const": "auth.not_allowed",
+            "description": "A sign-in on the web, which lists devices and removes registered ones, and nothing else."
+          },
+          {
+            "const": "pass.invalid",
+            "description": "A Mac's call with no pass, or one that isn't for this Mac in this store. Nothing else of the call was\nlooked at. The Mac's app reads the right one from `GET /devices`."
+          },
+          {
+            "const": "signature.invalid",
+            "description": "A signature that is missing, badly formed or wrong."
+          },
+          {
+            "const": "keys.unknown",
+            "description": "Keys of a kind this server doesn't know, in a statement or in a Mac's call. A newer one may."
+          },
+          {
+            "const": "mac.unknown",
+            "description": "A good signature, from a Mac that isn't one of the person's: it was removed, or never registered\nhere. The Mac closes its door until a later call is taken."
+          },
+          {
+            "const": "signature.clock",
+            "description": "A signature made over 60 seconds from our time, which `now` gives."
+          },
+          {
+            "const": "signature.used",
+            "description": "A signature already used."
+          },
+          {
+            "const": "device.exists",
+            "description": "The id is registered with another name or other keys, or a key is another device's."
+          },
+          {
+            "const": "devices.full",
+            "description": "10 Macs, or 10 other devices, are registered."
+          },
+          {
+            "const": "devices.leaving",
+            "description": "Too many that were removed still wait for a Mac to confirm it. Turning on that Mac helps, or removing it."
+          },
+          {
+            "const": "device.not_found",
+            "description": "No such device of the person's."
+          },
+          {
+            "const": "removal.not_found",
+            "description": "No such removal was answered, or its answer is no longer kept."
+          },
+          {
+            "const": "removals.full",
+            "description": "Too many removals are waiting for Macs already."
+          },
+          {
+            "const": "removal.ask_used",
+            "description": "That `ask` was of another removal."
+          },
+          {
+            "const": "window.closed",
+            "description": "The window has closed, or has both its sides."
+          },
+          {
+            "const": "windows.full",
+            "description": "10 windows are open."
+          },
+          {
+            "const": "live.upgrade_required",
+            "description": "A request to a WebSocket that isn't an upgrade."
+          },
+          {
+            "const": "tunnel.one_mac",
+            "description": "Another of the person's Macs is on our tunnels, and one may be."
+          },
+          {
+            "const": "tunnel.not_found",
+            "description": "This Mac has no tunnel of ours."
+          },
+          {
+            "const": "tunnel.unavailable",
+            "description": "This deployment has no tunnels of its own. The other two ways work."
+          },
+          {
+            "const": "tunnel.stopped",
+            "description": "We turned our tunnels off for this account, and the ones it had are gone. It is no refusal of the\nMac: everything else goes on, and the other two ways work."
+          },
+          {
+            "const": "rate.limited",
+            "description": "Too many of these. `retryAfterSeconds` says when to ask again."
+          },
+          {
+            "const": "account.deleted",
+            "description": "The account has been deleted."
+          },
+          {
+            "const": "retry_later",
+            "description": "It couldn't be done just now, and is safe to ask again after `retryAfterSeconds`."
+          },
+          {
+            "const": "server.not_configured",
+            "description": "A setting the deployment lacks."
+          },
+          {
+            "const": "server.defect",
+            "description": "It failed in Connect itself."
+          }
+        ],
+        "description": "Every reason Connect refuses a request with. A reader takes one it doesn't know as a refusal."
+      },
+      "Proof": {
+        "type": "object",
+        "required": [
+          "type",
+          "signatures",
+          "scanned"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "proof"
+            ]
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/Signatures"
+          },
+          "scanned": {
+            "type": "boolean",
+            "description": "Whether the joiner scanned the holder's code. It only tells the holder what to show."
+          }
+        },
+        "description": "The joiner's keys over `loopback-connect/proof/1`, the side, the transcript."
+      },
+      "PublicKey": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{3456}$",
+        "description": "An ML-DSA-87 public key (FIPS 204): its 2,592 bytes, as base64url without padding."
+      },
+      "Refused": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "refused"
+            ]
+          },
+          "because": {
+            "type": "string",
+            "description": "Why, where the other side can do something about it: `keys.unknown`, where its statement has keys of a\nkind this side doesn't know, and `device.not_registered`, where the joiner isn't registered in the\nwindow's account, or is leaving it. It isn't signed, so it only says what to show."
+          }
+        },
+        "description": "Either side said no."
+      },
+      "Registered": {
+        "type": "object",
+        "required": [
+          "store",
+          "id"
+        ],
+        "properties": {
+          "store": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "pass": {
+            "$ref": "#/components/schemas/Pass",
+            "description": "On a Mac: what it shows with every call. With none it makes no call."
+          }
+        },
+        "description": "A device registered. Registering it again exactly as it was answers the same."
+      },
+      "Registration": {
+        "type": "object",
+        "required": [
+          "statement",
+          "signatures"
+        ],
+        "properties": {
+          "statement": {
+            "$ref": "#/components/schemas/Statement"
+          },
+          "signatures": {
+            "$ref": "#/components/schemas/Signatures",
+            "description": "Over `loopback-connect/register/1`, the store's address, the statement."
+          }
+        },
+        "description": "A device to register: its statement, and each of its keys over it."
+      },
+      "Removal": {
+        "type": "object",
+        "required": [
+          "id",
+          "mac",
+          "device",
+          "askedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "mac": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "The device to take out, whatever entry it holds there."
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished": {
+            "$ref": "#/components/schemas/RemovalFinished",
+            "description": "Absent until the Mac has answered. `GET /removals/{order}` has the answer itself."
+          }
+        },
+        "description": "A removal on its way to one Mac, or answered by it."
+      },
+      "RemovalAnswer": {
+        "type": "object",
+        "required": [
+          "id",
+          "mac",
+          "ask",
+          "device",
+          "at",
+          "out"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MadeId",
+            "description": "The order it answered, and the Mac."
+          },
+          "mac": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "ask": {
+            "$ref": "#/components/schemas/MadeId",
+            "description": "The number that whoever asked for the removal drew for it."
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "What it says it was asked to remove."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShutOut"
+            },
+            "description": "Every device it shut out: the one removed, and those it had approved, and those they had."
+          },
+          "proof": {
+            "$ref": "#/components/schemas/RemovalProof",
+            "description": "What to check it with, before anything in it is shown. The order in it has to be the one that was\nasked about, the `ask` the one the app drew, and the device the one it named: a service\nthat lies could have had the Mac remove another, or show an answer from before. The web is given none, as it knows no Mac's key."
+          }
+        },
+        "description": "What a Mac answered a removal with, exactly as it signed it."
+      },
+      "RemovalFinished": {
+        "type": "object",
+        "required": [
+          "at",
+          "out"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "out": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0,
+            "description": "0 where the Mac had no such device."
+          }
+        },
+        "description": "That a Mac answered a removal, when, and how many devices it shut out."
+      },
+      "RemovalMessage": {
+        "type": "object",
+        "required": [
+          "type",
+          "order",
+          "ask",
+          "device"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "removal"
+            ]
+          },
+          "order": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "ask": {
+            "$ref": "#/components/schemas/MadeId",
+            "description": "The number that whoever asked for the removal drew for it."
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceId"
+          }
+        },
+        "description": "Take a device out of the list, whatever entry it holds as this arrives, and all it approved. Sent until\na `removed` finishes it. Without a `device` it is badly formed, and the Mac closes the connection."
+      },
+      "RemovalProof": {
+        "type": "object",
+        "required": [
+          "alg",
+          "machine",
+          "seen",
+          "signature"
+        ],
+        "properties": {
+          "alg": {
+            "type": "string",
+            "description": "What kind of key the Mac signed with."
+          },
+          "machine": {
+            "type": "string",
+            "description": "Its whole machine key. It is that Mac's only if the Mac's id is worked out from it."
+          },
+          "seen": {
+            "$ref": "#/components/schemas/Seen"
+          },
+          "signature": {
+            "type": "string",
+            "description": "That key over `loopback-connect/removed/1`, the order, the `ask`, what was to go, `out`, `seen`."
+          }
+        },
+        "description": "What says that a Mac's answer is its own, for a device that knows the Mac by its id."
+      },
+      "RemovalRequest": {
+        "type": "object",
+        "required": [
+          "ask",
+          "device"
+        ],
+        "properties": {
+          "ask": {
+            "$ref": "#/components/schemas/MadeId",
+            "description": "Drawn anew by whoever calls, for each removal a person asks for. Each Mac signs it with its answer, so\nno earlier answer can pass for that. The same one again answers as it did before and does nothing, for\n10 minutes and for as long as an order of it is left."
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "Never an entry on a Mac's list: that is one approval, and a device that was approved again has a new\none. So an order for the old one would find nobody, though the device is listed."
+          },
+          "mac": {
+            "$ref": "#/components/schemas/DeviceId"
+          }
+        },
+        "description": "What to remove. With `mac`, the device stays registered and only that Mac is asked. Without it, the\ndevice leaves the account and every Mac is asked."
+      },
+      "Removals": {
+        "type": "object",
+        "required": [
+          "orders",
+          "wasRegistered"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            }
+          },
+          "wasRegistered": {
+            "type": "boolean",
+            "description": "Whether the person had the device when this `ask` first came. One on its way out already, as a Mac has\nstill to answer, is theirs no more."
+          }
+        },
+        "description": "What was begun by a removal. With no orders there is no Mac to tell, and that is all it says."
+      },
+      "RemovedMessage": {
+        "type": "object",
+        "required": [
+          "type",
+          "order",
+          "ask",
+          "device",
+          "out",
+          "seen",
+          "signature"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "removed"
+            ]
+          },
+          "order": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "ask": {
+            "$ref": "#/components/schemas/MadeId",
+            "description": "The order's own."
+          },
+          "device": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "The order's own: one with another is refused."
+          },
+          "out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShutOut"
+            },
+            "maxItems": 64
+          },
+          "seen": {
+            "$ref": "#/components/schemas/Seen"
+          },
+          "held": {
+            "$ref": "#/components/schemas/Hash",
+            "description": "As in `state`."
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature",
+            "description": "The machine key over `loopback-connect/removed/1`, the order, the `ask`, the device, each id and name\nin `out`, `seen`."
+          }
+        },
+        "description": "A removal carried out."
+      },
+      "Reveal": {
+        "type": "object",
+        "required": [
+          "type",
+          "statement",
+          "random"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "reveal"
+            ]
+          },
+          "statement": {
+            "$ref": "#/components/schemas/Statement"
+          },
+          "random": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{21}[AQgw]$",
+            "description": "16 random bytes, as base64url without padding."
+          }
+        },
+        "description": "What a side committed to, sent only once it holds the other's `commit`."
+      },
+      "Revisions": {
+        "oneOf": [
+          {
+            "const": "r1",
+            "description": "The first revision."
+          }
+        ],
+        "description": "The contract's revisions, oldest first. A change is a new revision, marked with `@added`, and only\never adds. The latest may be open, being built (`OPEN_REVISION` in scripts/open-revision.ts), and\nchanges until it is released. A released one is frozen in `revisions/`."
+      },
+      "Seen": {
+        "type": "object",
+        "required": [
+          "number",
+          "print",
+          "sig"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "print": {
+            "$ref": "#/components/schemas/Hash"
+          },
+          "sig": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        },
+        "description": "Which version of its list a Mac last named, signed by its machine key."
+      },
+      "SeenMessage": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "seen"
+            ]
+          },
+          "seen": {
+            "$ref": "#/components/schemas/Seen"
+          },
+          "waiting": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MadeId"
+            },
+            "description": "In the first message on a socket, and no other: the `order` of each removal that waits for this Mac,\noldest first, and empty where none does. They follow at once, in that order, and the Mac's door stays\nclosed until it has carried out each that is named. A first one without it is badly formed. In a later\none it is passed over."
+          },
+          "pass": {
+            "$ref": "#/components/schemas/Pass",
+            "description": "In the first message alone, where the Mac called with a pass of an older key: its new one."
+          }
+        },
+        "description": "The last `seen` we hold for this Mac, or none. Always the first message on the socket, before which\nthe Mac does nothing, and the answer to each `state` and `removed`: what we held before it."
+      },
+      "ShutOut": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 64 characters, as its statement had it."
+          }
+        },
+        "description": "A device shut out by a removal."
+      },
+      "Side": {
+        "oneOf": [
+          {
+            "const": "holder",
+            "description": "It opened the window."
+          },
+          {
+            "const": "joiner",
+            "description": "It is being added."
+          },
+          {
+            "const": "device",
+            "description": "It is being registered with the service."
+          }
+        ],
+        "description": "Which side of a pairing a statement speaks for, or neither, when a device is registered."
+      },
+      "Signature": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{6169}[AQgw]$",
+        "description": "An ML-DSA-87 signature (FIPS 204), pure and with an empty context: its 4,627 bytes, as base64url without\npadding."
+      },
+      "Signatures": {
+        "type": "object",
+        "required": [
+          "person",
+          "approval"
+        ],
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/Signature"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        },
+        "description": "One signature from each of a device's keys, over the same bytes."
+      },
+      "StateMessage": {
+        "type": "object",
+        "required": [
+          "type",
+          "doing",
+          "version",
+          "seen"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "state"
+            ]
+          },
+          "doing": {
+            "$ref": "#/components/schemas/MacDoing"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "address": {
+            "$ref": "#/components/schemas/Address",
+            "description": "The address its door is reached at now."
+          },
+          "seen": {
+            "$ref": "#/components/schemas/Seen"
+          },
+          "held": {
+            "$ref": "#/components/schemas/Hash",
+            "description": "The print of the `seen` we last gave or kept, or absent when we gave an empty one."
+          }
+        },
+        "description": "What a Mac says of itself: on connecting, once it has read our `seen`, and whenever any of it changes."
+      },
+      "Statement": {
+        "type": "object",
+        "required": [
+          "side",
+          "id",
+          "kind",
+          "name",
+          "keys"
+        ],
+        "properties": {
+          "side": {
+            "$ref": "#/components/schemas/Side"
+          },
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, 1 to 64 Unicode code points. Whoever makes it writes it in NFC, and every reader takes it as it came."
+          },
+          "keys": {
+            "$ref": "#/components/schemas/Keys"
+          }
+        },
+        "description": "What a device says it is. Signed as one field, itself a list of fields (vectors/connect-v1.json)."
+      },
+      "ToMac": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SeenMessage"
+          },
+          {
+            "$ref": "#/components/schemas/RemovalMessage"
+          },
+          {
+            "$ref": "#/components/schemas/TunnelMessage"
+          }
+        ],
+        "description": "What the service sends a Mac. A Mac passes over a type it doesn't know."
+      },
+      "Tunnel": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/TunnelStatus"
+          },
+          "address": {
+            "type": "string",
+            "description": "When ready: where it is."
+          },
+          "key": {
+            "type": "string",
+            "description": "When ready: what `cloudflared` runs it with."
+          },
+          "move": {
+            "$ref": "#/components/schemas/TunnelStatus",
+            "description": "While a new address is being made to move to, or couldn't be: how that is coming along. The\naddress and key above are then still the old ones."
+          }
+        },
+        "description": "The Mac's tunnel through us."
+      },
+      "TunnelMessage": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "tunnel"
+            ]
+          }
+        },
+        "description": "The Mac's tunnel changed: ask for it again."
+      },
+      "TunnelStatus": {
+        "oneOf": [
+          {
+            "const": "making"
+          },
+          {
+            "const": "ready"
+          },
+          {
+            "const": "full",
+            "description": "Our tunnels are full."
+          },
+          {
+            "const": "failed",
+            "description": "It couldn't be made, and is still being tried now and then."
+          }
+        ],
+        "description": "How our tunnel for a Mac is coming along. A reader takes one it doesn't know as `making`."
+      },
+      "WaitingRequest": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32,64}$"
+          }
+        },
+        "description": "Something on the Mac that needs the person, by an id only the Mac understands."
+      },
+      "Way": {
+        "oneOf": [
+          {
+            "const": "ours",
+            "description": "Through Loopback's own tunnel."
+          },
+          {
+            "const": "your-account",
+            "description": "Through a tunnel in the person's own Cloudflare account."
+          },
+          {
+            "const": "your-address",
+            "description": "At an address the person set up themselves."
+          }
+        ],
+        "description": "How a Mac is reached. A reader takes one it doesn't know as unknown."
+      },
+      "Window": {
+        "type": "object",
+        "required": [
+          "id",
+          "holder",
+          "closesAt",
+          "joined"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "holder": {
+            "$ref": "#/components/schemas/DeviceId",
+            "description": "The device that opened it."
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "Whether somebody has joined, so nobody else can."
+          }
+        },
+        "description": "A pairing window that is open."
+      },
+      "WindowOpened": {
+        "type": "object",
+        "required": [
+          "id",
+          "seat",
+          "closesAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MadeId"
+          },
+          "seat": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Works once, in `Loopback-Connect-Seat-Token`: whoever sends it is the holder."
+          },
+          "closesAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "A pairing window, and the seat only its holder is given."
+      },
+      "WindowRequest": {
+        "type": "object",
+        "required": [
+          "holder"
+        ],
+        "properties": {
+          "holder": {
+            "$ref": "#/components/schemas/DeviceId"
+          }
+        },
+        "description": "Opens a pairing window for a device the person already has."
+      }
+    },
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "Bearer"
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Signature"
+      },
+      "PassAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Loopback-Connect-Pass-Token",
+        "description": "What a Mac shows beside its signature (`Pass`)."
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "/connect/v1",
+      "description": "Loopback Connect API",
+      "variables": {}
+    }
+  ]
+}

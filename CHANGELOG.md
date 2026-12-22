@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [0.13.0] - 2026-12-22
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.
+Connect joins the line, with a contract of its own, at its revision 1. A deployment that mounts only Messages,
+or nothing, has nothing to set. One that checks the line installs one more package. Breaking changes to what a
+deployment compiles against, for one with a mount or a gate of its own, or that calls its core or runs
+`AGENT_OPERATIONS` itself, so the line moves to 0.13.0: `Mount`, `Admitted`, the two ticket calls' `until` and
+`AgentCaller.wait`, each below.
 
 - **A socket its client closes with no code is answered at once.** RFC 6455 has an endpoint answer a Close with
   one of its own, and a client that closes with no code, as `@loopbacktools/client` does, sends none, which
@@ -17,6 +24,7 @@
   and are removed, through a service that can take access away and never give it. A deployment
   that doesn't mount it has nothing to set, and runs as before. One that checks the line (`checkReleases`)
   installs Connect too, whether it mounts it or not. `docs/connect.md` says how to add it.
+  Its contract's first revision is closed with this release: it stays served, and later revisions only add to it.
 - **`@loopbacktools/server/composite` is a new entry point: the joined signature of RFC 10073, ML-DSA-87 with
   ECDSA P-384.** It makes pairs, signs and checks, under a context where one is given, reads and writes compact
   JWS, and joins halves that were made in two places. A Worker that calls it needs the compatibility flag
@@ -28,6 +36,11 @@
   to among them. Without the option nothing changes, and a deployment has nothing to set: the gate takes
   `EdDSA`, `ES256` and `RS256`, as before. With it, the Worker needs that flag, and one without it answers such
   a token with 500 `server.not_configured`, and never a 401.
+- **A login's key set that can't be read isn't asked for again by every call.** `jwtGate` gives each fetch of it
+  3 seconds, where it had 5, so a login has to answer within that. When a fetch fails, that running copy of the
+  edge makes no other for 30 seconds. A call that would need one is answered at once as the failed one was: asked
+  to try again, and not refused. A token whose key is in a copy that's still fresh is checked as before. A
+  deployment has nothing to set.
 - **The edge looks at the end of a caller's credential again as their call goes on.** The gate still refuses a
   request before its body is read. Once the whole request is in, and each time the call then goes to its core,
   the people, the feedback sink or the inbox's addresses, the edge looks whether the credential still lasts. One
