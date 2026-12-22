@@ -173,6 +173,8 @@ const BEHIND = "the list was an old one";
 
 const CHANGED = "the list changed meanwhile";
 
+const NOT_APPROVED = "not approved";
+
 const NOT_CARRIED_OUT = "A removal couldn't be carried out on this Mac.";
 const NOT_STORED = "What the service said couldn't be stored on this Mac.";
 const NEVER_SIGNED = "The service gave something this Mac never signed.";
@@ -334,7 +336,13 @@ export class Mac implements Target {
 	// All from here on is memory, gone when the daemon stops.
 	#memory: Pick<Stored, "number" | "print"> | undefined;
 	readonly #given = new Map<string, number>();
-	readonly #numbers = new Map<string, number>();
+
+	/** Until when each holds, and which keys were in storage as it was given out. */
+	readonly #numbers = new Map<
+		string,
+		{ readonly until: number; readonly keys: string | undefined }
+	>();
+
 	readonly #windows: Array<number> = [];
 	#signed: Seen | undefined;
 	#registration: Registration | undefined;
@@ -549,7 +557,10 @@ export class Mac implements Target {
 
 	/** Another copy of this Mac, with a copy of its storage, as a disk copied to another machine has. */
 	copied(): Mac {
-		return new Mac({ ...this.setup, storage: new ProtectedStorage(this.storage.copy()) });
+		return new Mac({
+			...this.setup,
+			storage: new ProtectedStorage(this.storage.copy(), this.storage.keys),
+		});
 	}
 
 	/**
@@ -565,23 +576,37 @@ export class Mac implements Target {
 			onBytes(this.id, number, to.address, to.store, list),
 		);
 
-		return this.turnOnWith(number, signature, list, to, tellLater);
+		// Its first keys are made for this press, and put into storage only once the finger was given.
+		const before = this.storage.keys;
+		this.storage.keys ??= this.id;
+		const answer = await this.turnOnWith(number, signature, list, to, tellLater);
+
+		if ((answer === NOT_APPROVED || answer === CHANGED) && this.storage.read() === undefined) {
+			this.storage.keys = before;
+		}
+
+		return answer;
 	}
 
 	/** What the app signs of the list where the press isn't the one that adds this Mac to another. */
 	#firstOr(): OnList {
-		return this.storage.read() === undefined && this.macs.all.length === 0 ? "empty" : "any";
+		const { keys } = this.storage;
+		const isFirst = this.storage.read() === undefined && keys === undefined;
+
+		return isFirst && this.macs.all.length === 0 ? "empty" : "any";
 	}
 
 	/**
 	 * Whether nobody can reach this Mac once Connect is on, and it reaches no other: nothing is stored, or
-	 * only what is for this same service and store, with nobody on the list and nobody shut out.
+	 * only what is for this same service and store, with nobody on the list and nobody shut out. `keys` were
+	 * in storage before this press. Without an item they are what is left of an earlier one.
 	 */
-	#isEmpty(now: Stored | undefined, to: Service): boolean {
+	#isEmpty(now: Stored | undefined, to: Service, keys: string | undefined): boolean {
 		return (
 			this.macs.all.length === 0 &&
-			(now === undefined ||
-				(isSame(now, to) && now.listed.length === 0 && now.shutOut.length === 0))
+			(now === undefined
+				? keys === undefined
+				: isSame(now, to) && now.listed.length === 0 && now.shutOut.length === 0)
 		);
 	}
 
@@ -594,13 +619,14 @@ export class Mac implements Target {
 		tellLater = false,
 	): Promise<string> {
 		const bytes = onBytes(this.id, number, to.address, to.store, list);
+		const keys = this.#numbers.get(number)?.keys;
 
 		if (!this.#use(number) || !(await verified(this.device.approval.public, signature, bytes))) {
-			return "not approved";
+			return NOT_APPROVED;
 		}
 
 		// Asked again in each write below, as the list can change until then.
-		const fits = (now: Stored | undefined) => list !== "empty" || this.#isEmpty(now, to);
+		const fits = (now: Stored | undefined) => list !== "empty" || this.#isEmpty(now, to, keys);
 
 		if (!fits(this.storage.read())) {
 			return CHANGED;
@@ -2725,7 +2751,8 @@ export class Mac implements Target {
 	/** A number to sign an approval over: used once, within 2 minutes, asleep or not. */
 	freshNumber(): string {
 		const number = b64u(randomBytes(32));
-		this.#numbers.set(number, this.#time.always() + NUMBER_LASTS);
+		const until = this.#time.always() + NUMBER_LASTS;
+		this.#numbers.set(number, { until, keys: this.storage.keys });
 
 		return number;
 	}
@@ -2752,7 +2779,7 @@ export class Mac implements Target {
 	}
 
 	#use(number: string): boolean {
-		const until = this.#numbers.get(number);
+		const until = this.#numbers.get(number)?.until;
 		this.#numbers.delete(number);
 
 		return until !== undefined && this.#time.always() <= until;

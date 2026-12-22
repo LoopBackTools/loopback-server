@@ -236,6 +236,17 @@ describe("registering", () => {
 	});
 });
 
+/** A Mac that never had Connect on, at a service that answers. */
+const neverOn = async () => {
+	const { mac: from, between, keeper } = await macAtHome();
+	const device = await newDevice("mac", "New Mac");
+	const mac = new Mac({ ...from.setup, device, storage: new ProtectedStorage() });
+	from.stop();
+	mac.setup.time.pass(FIRST_CALL);
+
+	return { mac, between, keeper };
+};
+
 describe("turning Connect on", () => {
 	it("takes this Mac's approval key, over a number used once, its service's address and the store", async () => {
 		const { between, mac } = await macAtHome();
@@ -285,6 +296,43 @@ describe("turning Connect on", () => {
 		expect(await soon(mac.turnOnWith(number, signature, "empty"))).toBe("not approved");
 		expect(mac.storage.copy()).toBe(before);
 		expect(between.calls).toBe(0);
+	});
+
+	it("over an empty list goes on the first time, with keys that were made for this press", async () => {
+		const { mac, between } = await neverOn();
+		expect([mac.storage.read(), mac.storage.keys]).toEqual([undefined, undefined]);
+		const on = mac.turnOn(between, false, "empty");
+		await new Keeper().serve(await soon(between.call()));
+
+		expect(await soon(on)).toBe("known");
+		expect(item(mac)).toMatchObject({ on: true, listed: [], registeredAs: mac.id });
+		expect(mac.storage.keys).toBe(mac.id);
+	});
+
+	it("over an empty list does nothing where keys were there before with no list, though new ones are by now", async () => {
+		const { mac, between } = await neverOn();
+		const { address, store } = between;
+		const { id } = await newKey();
+		mac.storage.keys = id;
+		const number = mac.freshNumber();
+		const signature = await mac.device.approval.sign(
+			onBytes(mac.id, number, address, store, "empty"),
+		);
+		mac.storage.keys = mac.id;
+
+		expect(await soon(mac.turnOnWith(number, signature, "empty"))).toBe(
+			"the list changed meanwhile",
+		);
+		expect([mac.storage.written, between.calls]).toEqual([[], 0]);
+	});
+
+	it("leaves no keys behind where the first press is refused", async () => {
+		const { mac, between } = await neverOn();
+		const { id, name } = await newDevice("mac", "Attic Mac");
+		mac.macs.keep([{ id, alg: ALG, name }], between.store);
+
+		expect(await soon(mac.turnOn(between, false, "empty"))).toBe("the list changed meanwhile");
+		expect([mac.storage.read(), mac.storage.keys]).toEqual([undefined, undefined]);
 	});
 
 	it("over an empty list goes on where the list is empty", async () => {

@@ -131,8 +131,12 @@ export class ProtectedStorage {
 	writable = true;
 	#item: string | undefined;
 
-	constructor(item?: string) {
+	/** The id of the machine key that is in storage beside the item: none before the app has put one there. */
+	keys: string | undefined;
+
+	constructor(item?: string, keys?: string) {
 		this.#item = item;
+		this.keys = keys;
 	}
 
 	read(): Item | undefined {
