@@ -3489,6 +3489,42 @@ describe("a store's background jobs' retries, kept with the store", () => {
 		expect(refused.status).toBe(401);
 		(await follow(ada, "own")).socket.close();
 
+		// The statements of the previous release's tickets, word for word, as after a rollback: what it
+		// writes and takes is whole to it, and one it left opens nothing once this code is back.
+		const kept = await runInDurableObject(person, (_object, state) => {
+			const { sql } = state.storage;
+			const insert =
+				"INSERT INTO event_tickets (token_hash, actor_id, expires_at) VALUES (?, ?, ?)";
+			sql.exec(insert, "taken", "ada", "2189-01-01T00:00:00.000Z");
+			sql.exec(insert, "left", "ada", "2189-01-01T00:00:00.000Z");
+
+			const taken = sql
+				.exec(
+					"DELETE FROM event_tickets WHERE token_hash = ? RETURNING actor_id AS actorId, expires_at AS expiresAt, kind, ask_id AS askId, admit",
+					"taken",
+				)
+				.toArray();
+
+			const left = sql
+				.exec("SELECT until FROM event_tickets WHERE token_hash = ?", "left")
+				.toArray();
+
+			return { taken, left };
+		});
+
+		expect(kept).toEqual({
+			taken: [
+				{
+					actorId: "ada",
+					expiresAt: "2189-01-01T00:00:00.000Z",
+					kind: "events",
+					askId: null,
+					admit: null,
+				},
+			],
+			left: [{ until: 0 }],
+		});
+
 		// The relay owed from before lands, each head with the number of the read it came from.
 		await relayedFrom(ada);
 		expect(await keysIn(bo, "open")).toContain(key(owed, "ada"));
