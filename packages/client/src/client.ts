@@ -55,7 +55,12 @@ import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
 import { ApiError } from "./errors.ts";
 import { roomOver } from "./room.ts";
 import type { RoomConnection, RoomOptions } from "./room.ts";
-import { followed as followedSocket, reconnecting, SocketClosed } from "./socket.ts";
+import {
+	ABNORMAL_CLOSURE,
+	followed as followedSocket,
+	reconnecting,
+	SocketClosed,
+} from "./socket.ts";
 import type { Opens, OpenSocket } from "./socket.ts";
 import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
 import type { Types } from "effect";
@@ -180,9 +185,6 @@ export interface LoopbackConfig {
 
 /** How often the socket sends a keep-alive ping. */
 const PING_MS = 25_000;
-
-/** The close code a browser reports for a connection lost, and this client for a socket's error. */
-const ABNORMAL_CLOSURE = 1006;
 
 /**
  * How long a ticket's socket lasts, in ms, from what its answer's `SOCKET_LASTS_HEADER` says: none

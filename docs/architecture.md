@@ -302,6 +302,9 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   A next socket that can't be opened, or would end no later, as with a credential that isn't renewed,
   changes nothing: the one in use is heard until it ends, and the client connects again as after any
   close, which is also all that a client does that doesn't know the header.
+  A socket that hasn't said it closed ten seconds after its end (`LOST_AFTER_MS`) is taken for lost, as
+  its connection may have died on the way: the client closes it, and goes on as after any other code,
+  from the next one's first frame, or by connecting again.
   Messages' clients open no second connection, as each asks again from its cursor and is sent what
   it missed, while a feed has no cursor and begins with a whole snapshot, which lets go of every
   loaded page: so the two differ on purpose.

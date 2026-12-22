@@ -6,6 +6,9 @@ import type { ApiError } from "./errors.ts";
 /** A socket that closed, or never opened: it never leaves the client, which reconnects. */
 export class SocketClosed extends Data.TaggedError("SocketClosed") {}
 
+/** The close code a browser reports for a connection lost, and this client for a socket's error. */
+export const ABNORMAL_CLOSURE = 1006;
+
 /** Reconnects back off from half a second to ten, with jitter. */
 const BACKOFF: Schedule.Schedule<unknown, SocketClosed | ApiError> = Schedule.min([
 	Schedule.exponential("500 millis"),
@@ -116,6 +119,13 @@ const AHEAD_MS = 30_000;
 /** The least by which the next socket must outlast the one in use: its end is said in whole seconds. */
 const LATER_MS = 1000;
 
+/**
+ * How long after its end a socket that hasn't said it closed is taken for lost: longer than the
+ * server takes to close one that has ended, which is five seconds at most, and a browser to say so.
+ * A connection that died on the way says nothing of its end, and the server sends it nothing more.
+ */
+const LOST_AFTER_MS = 10_000;
+
 /** One socket of those that follow each other. */
 interface Held {
 	socket?: WebSocket;
@@ -148,7 +158,8 @@ const unheard = (frames: ReadonlyArray<string>, heard: ReadonlyArray<string>) =>
  * out, the next, so nothing is missed while they change. It answers the code the one in use closed
  * with while no other had begun, or fails as the first one's ticket was refused. A next one that
  * can't be opened, or that would end no later, as with a credential that isn't renewed, changes
- * nothing: the one in use is heard until it closes.
+ * nothing: the one in use is heard until it closes. One that hasn't said it closed some time after
+ * its end (`LOST_AFTER_MS`) is taken for lost, as one that closed with 1006, and is closed.
  */
 export const followed = Effect.fnUntraced(function* (open: Opens, follower: Follower) {
 	const scope = yield* Effect.scope;
@@ -230,6 +241,13 @@ export const followed = Effect.fnUntraced(function* (open: Opens, follower: Foll
 		);
 	};
 
+	/** The code a socket that ends at `endsAt` is taken to have closed with, once it is taken for lost. */
+	const lost = Effect.fnUntraced(function* (endsAt: number) {
+		yield* Effect.sleep(endsAt + LOST_AFTER_MS - (yield* Clock.currentTimeMillis));
+
+		return ABNORMAL_CLOSURE;
+	});
+
 	/** Opens `held`, has the next one follow it, and answers once it has closed. */
 	const hold = (held: Held): Effect.Effect<void, ApiError | SocketClosed> =>
 		Effect.scoped(
@@ -260,7 +278,7 @@ export const followed = Effect.fnUntraced(function* (open: Opens, follower: Foll
 					);
 				}
 
-				closed(held, yield* closing);
+				closed(held, yield* endsAt === undefined ? closing : Effect.race(closing, lost(endsAt)));
 			}),
 		);
 

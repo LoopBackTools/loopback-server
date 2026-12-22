@@ -2,7 +2,7 @@ import { SOCKET_LASTS_HEADER } from "@loopbacktools/contract";
 import type { Peer } from "@loopbacktools/contract/room";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { Effect, Fiber, Stream } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { make } from "../src/index.ts";
 import type { FeedEvent, InboxState, RoomConnection } from "../src/index.ts";
 import { FakeSocket, fakeSockets, recording } from "./fakes.ts";
@@ -103,6 +103,27 @@ const pause = (ms: number) =>
 	new Promise<void>((resolve) => {
 		setTimeout(resolve, ms);
 	});
+
+/** Lets so long pass on a test's fake timers. */
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+/** The socket opened with a path's nth ticket by now. */
+const socketNow = (name: string, turn: number) => {
+	const socket = FakeSocket.opened.find(
+		({ protocols }) => protocols[1] === `loopback.ticket.${name}.${turn}`,
+	);
+
+	if (socket === undefined) {
+		throw new Error(`No socket for ${name}.${turn}.`);
+	}
+
+	return socket;
+};
+
+/** Admits a room's client, as the server does once it has begun its socket. */
+const admitted = (socket: FakeSocket, by: string) => {
+	socket.receive({ v: 1, t: "admitted", client: by, you: "sam", peers: [] });
+};
 
 /** What each test leaves running, which its end stops. */
 const running: Array<() => void> = [];
@@ -363,6 +384,139 @@ describe("a room whose socket is about to end", () => {
 		first.closeWith(ENDED);
 		const second = await socketOf("room", 3);
 		admit(second, "c2");
+		expect(states).toEqual(["open", "connecting", "open"]);
+	});
+});
+
+/**
+ * A socket whose end never reaches the client: its connection died on the way, or the close did. The
+ * server closes one at most five seconds after its end, so the client gives it ten. Each socket here
+ * lasts a minute, and the time is the test's own.
+ */
+describe("a socket that never says it closed", () => {
+	const SECOND_MS = 1000;
+	/** When the next socket is opened, for one that lasts a minute. */
+	const AHEAD = 30 * SECOND_MS;
+	/** From then until the first is taken for lost. */
+	const UNTIL_LOST = 40 * SECOND_MS;
+	const refusal = Response.json({ code: "core.starting", message: "Wait." }, { status: 503 });
+
+	beforeEach(() => {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** A feed on its first socket, with the next one open and begun, and one change on that alone. */
+	const followedFeed = async (issued: ReadonlyArray<Issued>) => {
+		const server = serverOf(issued);
+		const heard = following(server);
+		await pass(0);
+		const first = socketNow("own", 1);
+		first.receive(snapshot());
+		await pass(AHEAD);
+		const second = socketNow("own", 2);
+		second.receive(snapshot("a"));
+		second.receive(opened("b"));
+
+		return { server, heard, first, second };
+	};
+
+	it("gives way to the next, from which a feed hears everything as it stands, and is closed", async () => {
+		const { heard, first, second } = await followedFeed([60, undefined]);
+		await pass(UNTIL_LOST - SECOND_MS);
+		expect(heard).toEqual(["snapshot"]);
+		expect(first.closed).toBe(false);
+
+		await pass(2 * SECOND_MS);
+		expect(heard).toEqual(["snapshot", "snapshot", "ask.opened b"]);
+		expect(first.closed).toBe(true);
+		second.receive(opened("c"));
+		await pass(0);
+		expect(heard.at(-1)).toBe("ask.opened c");
+	});
+
+	it("changes nothing with what it says after", async () => {
+		const { server, heard, first } = await followedFeed([60, undefined]);
+		await pass(UNTIL_LOST + SECOND_MS);
+		first.receive(opened("late"));
+		first.closeWith(ENDED);
+		await pass(60 * SECOND_MS);
+		expect(heard).toEqual(["snapshot", "snapshot", "ask.opened b"]);
+		expect(server.asked("own")).toBe(2);
+	});
+
+	it("is followed by one that is followed in its turn", async () => {
+		const { server, first } = await followedFeed([60, 120, undefined]);
+		await pass(UNTIL_LOST + SECOND_MS);
+		expect(first.closed).toBe(true);
+		expect(server.asked("own")).toBe(2);
+
+		// The second was opened 30 s ahead of the first one's end, and lasts 120.
+		await pass(120 * SECOND_MS - AHEAD - UNTIL_LOST);
+		expect(server.asked("own")).toBe(3);
+	});
+
+	it("isn't taken for lost when it closes late, but in time: each change is heard once, and nothing starts afresh", async () => {
+		const { heard, first } = await followedFeed([60, undefined]);
+		first.receive(opened("b"));
+		await pass(UNTIL_LOST - 2 * SECOND_MS);
+		first.closeWith(ENDED);
+		await pass(60 * SECOND_MS);
+		expect(heard).toEqual(["snapshot", "ask.opened b"]);
+	});
+
+	it("is never taken for lost when its ticket named no end, as with a fixed token", async () => {
+		const server = serverOf([undefined]);
+		const heard = following(server);
+		await pass(0);
+		const only = socketNow("own", 1);
+		only.receive(snapshot());
+		await pass(2 * 60 * 60 * SECOND_MS);
+		expect(only.closed).toBe(false);
+		expect(server.asked("own")).toBe(1);
+
+		only.receive(opened("b"));
+		await pass(0);
+		expect(heard).toEqual(["snapshot", "ask.opened b"]);
+	});
+
+	it.each([
+		["was refused", refusal],
+		["was opened and never begun", undefined],
+	])("has a feed connect again when the next %s", async (_, next) => {
+		const server = serverOf([60, next, undefined]);
+		const heard = following(server);
+		await pass(0);
+		socketNow("own", 1).receive(snapshot());
+		await pass(AHEAD + UNTIL_LOST - SECOND_MS);
+		expect(heard).toEqual(["snapshot"]);
+		expect(server.asked("own")).toBe(2);
+
+		// The backoff's first wait is half a second, and its jitter at most a fifth more.
+		await pass(2 * SECOND_MS);
+		socketNow("own", 3).receive(snapshot("a"));
+		await pass(0);
+		expect(heard).toEqual(["snapshot", "disconnected", "snapshot"]);
+	});
+
+	it("has a room connect again when no next one could be opened", async () => {
+		const { client } = serverOf([60, refusal, undefined]);
+		const room = client.room({ id: "thread-1", owner: "ada" }, { revs: () => [] });
+		const states: Array<string> = [];
+		room.onState(({ status }) => states.push(status));
+		running.push(() => room.close());
+
+		await pass(0);
+		admitted(socketNow("room", 1), "c1");
+		await pass(AHEAD + UNTIL_LOST - SECOND_MS);
+		expect(states).toEqual(["open"]);
+		await pass(2 * SECOND_MS);
+		admitted(socketNow("room", 3), "c2");
 		expect(states).toEqual(["open", "connecting", "open"]);
 	});
 });

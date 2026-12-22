@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **An inbox or a room whose connection died no longer stands still past that connection's end.**
+  `@loopbacktools/client` waited for the old socket to say that it had closed before it went on from the next one,
+  and a connection that died on the way never says so. A socket that hasn't closed ten seconds after its end is now
+  taken for lost and closed: the next one takes over, from a whole snapshot, or the client connects again. A
+  deployment has nothing to set.
+
 ## [0.14.2] - 2026-12-25
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
