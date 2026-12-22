@@ -315,9 +315,11 @@ describe("turning Connect on", () => {
 		const { id } = await newKey();
 		mac.storage.keys = id;
 		const number = mac.freshNumber();
+
 		const signature = await mac.device.approval.sign(
 			onBytes(mac.id, number, address, store, "empty"),
 		);
+
 		mac.storage.keys = mac.id;
 
 		expect(await soon(mac.turnOnWith(number, signature, "empty"))).toBe(
@@ -380,6 +382,7 @@ describe("turning Connect on", () => {
 		await mac.turnOff();
 		const before = mac.storage.copy();
 		const number = mac.freshNumber();
+
 		const sign = async (list: "empty" | "any") =>
 			mac.device.approval.sign(onBytes(mac.id, number, to.address, to.store, list));
 

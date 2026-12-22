@@ -3479,7 +3479,9 @@ describe("a store's background jobs' retries, kept with the store", () => {
 		});
 
 		// What they hold still answers: the closed ask, the file, and a sharee's reply to an open one.
-		expect((await read(bo, answered, "ada")).status).toBe((await read(ada, answered, "ada")).status);
+		expect((await read(bo, answered, "ada")).status).toBe(
+			(await read(ada, answered, "ada")).status,
+		);
 		expect((await core().Files_read(bo, { uploadId: image, owner: "ada" })).status).toBe(200);
 		ok(await core().Asks_reply(bo, { id: open, owner: "ada", reply: yes }));
 		expect((await read(ada, open, "ada")).status).not.toBe("awaiting_human");
@@ -3493,8 +3495,10 @@ describe("a store's background jobs' retries, kept with the store", () => {
 		// writes and takes is whole to it, and one it left opens nothing once this code is back.
 		const kept = await runInDurableObject(person, (_object, state) => {
 			const { sql } = state.storage;
+
 			const insert =
 				"INSERT INTO event_tickets (token_hash, actor_id, expires_at) VALUES (?, ?, ?)";
+
 			sql.exec(insert, "taken", "ada", "2189-01-01T00:00:00.000Z");
 			sql.exec(insert, "left", "ada", "2189-01-01T00:00:00.000Z");
 

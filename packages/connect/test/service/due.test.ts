@@ -413,7 +413,6 @@ describe("the store's one alarm", () => {
 		const { getAlarm, setAlarm } = await runInDurableObject(ada.stub(), (_store, { storage }) => {
 			storage.sql.exec("UPDATE windows SET closes_at = ?", closes);
 			// The next instance has a storage of its own, so this is done to the class of them all.
-			// oxlint-disable-next-line typescript/no-unsafe-assignment -- the platform's types leave a prototype as any
 			const kind: DurableObjectStorage = Object.getPrototypeOf(storage);
 
 			return {

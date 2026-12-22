@@ -208,11 +208,11 @@ describe("what a device works out alone is what the shared values say", () => {
 
 	it.each(["empty", "any"] as const)(
 		"for turning Connect on, over a list that is `%s`",
-		async (list) => {
-			const { mac, number, service, store, list: said, bytes, signature } = vectors.on[list];
-			const signed = onBytes(mac, number, service, store, list);
+		async (held) => {
+			const { mac, number, service, store, list: said, bytes, signature } = vectors.on[held];
+			const signed = onBytes(mac, number, service, store, held);
 
-			expect(said).toBe(list);
+			expect(said).toBe(held);
 			expect(hexOf(signed)).toBe(bytes);
 			expect(await verified(vectors.keys.mac.approval.public, signature, signed)).toBe(true);
 		},
