@@ -44,6 +44,10 @@ minimumReleaseAgeExclude:
 # the architecture tests use: it asks for minimatch ^10, in 2.5.5, its latest, and calls
 # `minimatch.makeRe`, which 11 no longer has, on the tests' own globs. Drop these once an archunit
 # release takes minimatch 11.
+#
+# hono's advisory in its adapters for AWS Lambda and Lambda@Edge, which nothing here imports: they build a
+# request's address from its Host header unchecked. hono 4.13.26 fixes it, published 2026-12-12 and two weeks
+# old on 2026-12-26. Drop this once hono is at 4.13.26 or later.
 auditConfig:
   ignoreGhsas:
     - GHSA-9239-v992-p74f
@@ -70,6 +74,7 @@ auditConfig:
     - GHSA-xm6h-2993-3ch9
     - GHSA-343g-5v7x-x325
     - GHSA-5qxq-cgm8-6j7r
+    - GHSA-fchq-xxfc-3c5m
 
 allowBuilds:
   esbuild: true
