@@ -3178,6 +3178,43 @@ const schemaOf = (stub: ReturnType<typeof workspaceStub> | ReturnType<typeof per
 			.toArray().length,
 	}));
 
+/** Every row of a table a store holds, in the order it was written. */
+const rowsIn = (
+	stub: ReturnType<typeof workspaceStub> | ReturnType<typeof personStub>,
+	table: string,
+) =>
+	runInDurableObject(stub, (_object, state) =>
+		state.storage.sql.exec<Record<string, SqlStorageValue>>(`SELECT * FROM ${table}`).toArray(),
+	);
+
+/** The tables whose rows a store must still hold once it has moved onto newer code. */
+const KEPT = [
+	"asks",
+	"entries",
+	"uploads",
+	"ask_uploads",
+	"groups",
+	"group_members",
+	"shared",
+	"relay",
+	"event_tickets",
+] as const;
+
+/** What a store holds in each of those tables. */
+const heldIn = async (
+	stub: ReturnType<typeof workspaceStub> | ReturnType<typeof personStub>,
+): Promise<Partial<Record<(typeof KEPT)[number], Array<Record<string, SqlStorageValue>>>>> =>
+	Object.fromEntries(
+		await Promise.all(KEPT.map(async (table) => [table, await rowsIn(stub, table)] as const)),
+	);
+
+/** The answer to a question `asked` asks. */
+const yes: Reply = {
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: ["Yes"] }],
+};
+
 /**
  * Runs the workspace's store's leaves job once, inside it, with owners whose stores fail for those in
  * `failing` and take the rest, services made anew for each call. Answers when the job is due again.
@@ -3377,6 +3414,113 @@ describe("a store's background jobs' retries, kept with the store", () => {
 			{ owner: "ada", ask_ids: '["a1"]', attempts: 0, due_at: 0 },
 			{ owner: "cy", ask_ids: '["a2"]', attempts: 0, due_at: 0 },
 		]);
+	});
+
+	it("moves the stores at 0036 to 0038 with all they hold, and uses what the two migrations add", async () => {
+		const { space, ada, bo, g1 } = await world();
+		const workspace = workspaceStub(space);
+		const person = personStub(space, "ada");
+		// The stores' clocks held a day ahead, so no job runs but as the test runs it.
+		holdTheRelay(space);
+
+		const image = await uploaded(ada, "image/png");
+		const review = await reviewed(ada, "Screens", [{ type: "image", uploadId: image }]);
+		const open = await asked(ada, "Ship it?");
+		const answered = await asked(ada, "Shipped before?");
+		await share(ada, review, withGroups([g1], true));
+		await share(ada, open, withGroups([g1], true));
+		await share(ada, answered, withGroups([g1], true));
+		ok(await core().Asks_reply(ada, { id: answered, owner: "ada", reply: yes }));
+		await relayedFrom(ada);
+		// Shared, with its relay still owed as the stores go.
+		const owed = await asked(ada, "Told later?");
+		await share(ada, owed, withGroups([g1], true));
+		const ticket = await ticketFor(ada, "own");
+
+		// Both as release 0036 left them: no end on a ticket, and none of the three tables.
+		for (const stub of [workspace, person]) {
+			// oxlint-disable-next-line no-await-in-loop -- one store after another
+			await runInDurableObject(stub, (_object, state) => {
+				const { sql } = state.storage;
+				sql.exec("ALTER TABLE event_tickets DROP COLUMN until");
+				sql.exec("DROP TABLE room_ends");
+				sql.exec("DROP TABLE relay_reads");
+				sql.exec("DROP TABLE shared_versions");
+				sql.exec(
+					"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'socket_ends')",
+				);
+			});
+		}
+
+		const before = { workspace: await heldIn(workspace), person: await heldIn(person) };
+		expect(before.person.asks).toHaveLength(4);
+		expect(before.person.entries).not.toHaveLength(0);
+		expect(before.person.uploads).toHaveLength(1);
+		expect(before.person.relay).toHaveLength(1);
+		expect(before.person.event_tickets).toHaveLength(1);
+		expect(before.workspace.shared).toHaveLength(3);
+		expect(before.workspace.group_members).toHaveLength(1);
+
+		await evictDurableObject(workspace);
+		await evictDurableObject(person);
+
+		// The stores wake on their next calls, which migrate them, and hold every row as it was.
+		expect((await read(ada, open, "ada")).status).toBe("awaiting_human");
+		expect((await read(bo, open, "ada")).status).toBe("awaiting_human");
+		const after = { workspace: await heldIn(workspace), person: await heldIn(person) };
+
+		expect(after).toEqual({
+			workspace: before.workspace,
+			person: {
+				...before.person,
+				// A ticket from before has ended.
+				event_tickets: before.person.event_tickets?.map((row) => ({ ...row, until: 0 })),
+			},
+		});
+
+		// What they hold still answers: the closed ask, the file, and a sharee's reply to an open one.
+		expect((await read(bo, answered, "ada")).status).toBe((await read(ada, answered, "ada")).status);
+		expect((await core().Files_read(bo, { uploadId: image, owner: "ada" })).status).toBe(200);
+		ok(await core().Asks_reply(bo, { id: open, owner: "ada", reply: yes }));
+		expect((await read(ada, open, "ada")).status).not.toBe("awaiting_human");
+
+		// The ticket from before opens nothing, and a new one does.
+		const refused = await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" }));
+		expect(refused.status).toBe(401);
+		(await follow(ada, "own")).socket.close();
+
+		// The relay owed from before lands, each head with the number of the read it came from.
+		await relayedFrom(ada);
+		expect(await keysIn(bo, "open")).toContain(key(owed, "ada"));
+		expect(await rowsIn(person, "relay_reads")).toEqual([{ id: 1, last: expect.any(Number) }]);
+
+		expect(
+			(await rowsIn(workspace, "shared_versions")).map(({ owner, ask_id }) => [owner, ask_id]),
+		).toEqual(
+			expect.arrayContaining([
+				["ada", owed],
+				["ada", open],
+			]),
+		);
+
+		// A room's socket keeps its end with the store.
+		const room = ok(
+			await core().RoomTickets_issue(ada, {
+				id: review,
+				owner: "ada",
+				hz: 10,
+				until: heldAt(space) + DAY,
+			}),
+		);
+
+		const entered = await core().fetch(eventsUpgrade(room.body.ticket, { Upgrade: "websocket" }));
+		expect(entered.status).toBe(101);
+		entered.webSocket?.accept();
+
+		expect(await rowsIn(person, "room_ends")).toEqual([{ at: expect.any(Number), ask_id: review }]);
+
+		entered.webSocket?.close();
+		releaseWorkspace(space);
 	});
 
 	it("is read by the release before it, as after a rollback: its own statements still run against the schema", async () => {
