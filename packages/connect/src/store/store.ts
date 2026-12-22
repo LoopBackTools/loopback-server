@@ -230,18 +230,23 @@ export class ConnectStore<Env = unknown> extends DurableObject<Env> implements S
 		}
 	}
 
-	/** Sets the alarm for what is due next. Where that can't be read, it comes a minute later at the latest. */
+	/**
+	 * Sets the alarm for what is due next. Where that can't be read, it comes a minute later at the latest.
+	 * One that is set and due already stays as it is: the platform keeps no time in the past, so setting it
+	 * again would have it come at once, without the waits the platform leaves between its tries.
+	 */
 	#setAlarm(): Effect.Effect<void, never, Services> {
 		return this.#settingAlarm.withPermit(
 			Effect.gen({ self: this }, function* () {
 				const due = yield* nextDue();
 				const set = yield* storedCall(async () => this.ctx.storage.getAlarm());
+				const now = Date.now();
 
 				if (due === undefined) {
 					if (set !== null) {
 						yield* storedCall(async () => this.ctx.storage.deleteAlarm());
 					}
-				} else if (set !== due) {
+				} else if (set === null || (due > now ? set !== due : set > now)) {
 					yield* storedCall(async () => this.ctx.storage.setAlarm(due));
 				}
 			}).pipe(Effect.catchCause((cause) => this.#inAMinute(cause))),

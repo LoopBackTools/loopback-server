@@ -396,6 +396,45 @@ describe("the store's one alarm", () => {
 
 		expect(set).toBe(closes);
 	});
+
+	// When the alarm is set for and when the store's one window closes, in seconds from now.
+	it.each([
+		["stays where it is while it is due already", -30, -60, false],
+		["comes forward for what is due already", 60, -60, true],
+		["is set for what is due already, where there is none", undefined, -60, true],
+		["moves on to what is still to come", 60, 300, true],
+		["stays where it is for what it is set for", 300, 300, false],
+	] as const)("%s, as the store is made again", async (_what, alarmIn, closesIn, isSet) => {
+		const ada = newPerson();
+		await ada.openWindow(await ada.add("phone", "iPhone"));
+		const now = Date.now();
+		const closes = now + closesIn * 1000;
+
+		const { getAlarm, setAlarm } = await runInDurableObject(ada.stub(), (_store, { storage }) => {
+			storage.sql.exec("UPDATE windows SET closes_at = ?", closes);
+			// The next instance has a storage of its own, so this is done to the class of them all.
+			// oxlint-disable-next-line typescript/no-unsafe-assignment -- the platform's types leave a prototype as any
+			const kind: DurableObjectStorage = Object.getPrototypeOf(storage);
+
+			return {
+				getAlarm: vi
+					.spyOn(kind, "getAlarm")
+					.mockImplementation(async () => (alarmIn === undefined ? null : now + alarmIn * 1000)),
+				setAlarm: vi.spyOn(kind, "setAlarm").mockImplementation(async () => undefined),
+			};
+		});
+
+		try {
+			await evictDurableObject(ada.stub());
+			await runInDurableObject(ada.stub(), () => undefined);
+
+			expect(getAlarm).toHaveBeenCalled();
+			expect(setAlarm.mock.calls).toEqual(isSet ? [[closes]] : []);
+		} finally {
+			getAlarm.mockRestore();
+			setAlarm.mockRestore();
+		}
+	});
 });
 
 /** Takes a table from a store, so that whatever needs it fails. */
