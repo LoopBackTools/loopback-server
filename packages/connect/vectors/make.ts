@@ -337,7 +337,10 @@ const grantedByThisMac: Entry = { ...phoneEntry, agents: "list" };
 
 // It names the service and the store too, so nobody turns it on at a service of their own.
 const service = "https://app.loopback.tools";
-const on = fields("loopback-connect/on/1", idOf(mac), number, service, store);
+
+// Its last field says what the Mac's list may be: `empty` where Connect may go on only while nobody is on it.
+const onOf = (list: "empty" | "any") =>
+	fields("loopback-connect/on/1", idOf(mac), number, service, store, list);
 
 // --- kept ---
 
@@ -469,6 +472,15 @@ export const vectorsText = (previous: string | undefined): string => {
 	const made = (key: Key, bytes: Uint8Array) => ({
 		bytes: hex(bytes),
 		signature: signed(key, bytes),
+	});
+
+	const turnedOn = (list: "empty" | "any") => ({
+		mac: idOf(mac),
+		number: b64u(number),
+		service,
+		store,
+		list,
+		...made(mac.approval, onOf(list)),
 	});
 
 	const removedBy = (bytes: Buffer) => made(machineOf(mac), bytes);
@@ -724,7 +736,7 @@ export const vectorsText = (previous: string | undefined): string => {
 				...made(mac.approval, grantOf(grantedByThisMac, "")),
 			},
 		},
-		on: { mac: idOf(mac), number: b64u(number), service, store, ...made(mac.approval, on) },
+		on: { empty: turnedOn("empty"), any: turnedOn("any") },
 		nodes: [mac, other].map((each) => ({ id: idOf(each), node: nodeOf(each) })),
 		register: {
 			statement: statementJson("device", phone),

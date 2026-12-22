@@ -291,9 +291,20 @@ export interface Grant {
 	readonly signature: string;
 }
 
-/** To turn Connect on at this Mac, with the service at one address and one store there. */
-export const onBytes = (mac: string, number: string, address: string, store: string) =>
-	fields("loopback-connect/on/1", mac, fromB64u(number), address, store);
+/**
+ * What turning Connect on says of the Mac's list: `empty` where it may be done only while nobody is on it,
+ * and `any` where it may be done whoever is.
+ */
+export type OnList = "empty" | "any";
+
+/** To turn Connect on at this Mac, with the service at one address, one store there, and what its list may be. */
+export const onBytes = (
+	mac: string,
+	number: string,
+	address: string,
+	store: string,
+	list: OnList,
+) => fields("loopback-connect/on/1", mac, fromB64u(number), address, store, list);
 
 // --- a statement's rules --------------------------------------------------------------------------
 

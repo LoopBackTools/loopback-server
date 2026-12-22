@@ -46,7 +46,7 @@ import {
 	transcriptOf,
 	verified,
 } from "./signed.ts";
-import type { Agents, Both, Entry, Grant, Removing } from "./signed.ts";
+import type { Agents, Both, Entry, Grant, OnList, Removing } from "./signed.ts";
 import {
 	approverOf,
 	has,
@@ -170,6 +170,8 @@ const UNREADABLE = "storage can't be read";
 const ALREADY = "already listed";
 
 const BEHIND = "the list was an old one";
+
+const CHANGED = "the list changed meanwhile";
 
 const NOT_CARRIED_OUT = "A removal couldn't be carried out on this Mac.";
 const NOT_STORED = "What the service said couldn't be stored on this Mac.";
@@ -553,29 +555,55 @@ export class Mac implements Target {
 	/**
 	 * The person turns Connect on at this Mac, with a finger: the app signs a number of the daemon's, with
 	 * the service in it. Another one than this Mac asks now is a move. With `tellLater` the person goes on
-	 * although the old one can't be told.
+	 * although the old one can't be told. The first time, and in the one press that adds this Mac to another,
+	 * the app has said that nobody can reach it yet, so it signs `empty`.
 	 */
-	async turnOn(to = this.#service, tellLater = false): Promise<string> {
+	async turnOn(to = this.#service, tellLater = false, list = this.#firstOr()): Promise<string> {
 		const number = this.freshNumber();
 
 		const signature = await this.device.approval.sign(
-			onBytes(this.id, number, to.address, to.store),
+			onBytes(this.id, number, to.address, to.store, list),
 		);
 
-		return this.turnOnWith(number, signature, to, tellLater);
+		return this.turnOnWith(number, signature, list, to, tellLater);
+	}
+
+	/** What the app signs of the list where the press isn't the one that adds this Mac to another. */
+	#firstOr(): OnList {
+		return this.storage.read() === undefined && this.macs.all.length === 0 ? "empty" : "any";
+	}
+
+	/**
+	 * Whether nobody can reach this Mac once Connect is on, and it reaches no other: nothing is stored, or
+	 * only what is for this same service and store, with nobody on the list and nobody shut out.
+	 */
+	#isEmpty(now: Stored | undefined, to: Service): boolean {
+		return (
+			this.macs.all.length === 0 &&
+			(now === undefined ||
+				(isSame(now, to) && now.listed.length === 0 && now.shutOut.length === 0))
+		);
 	}
 
 	/** The daemon's part of turning Connect on. */
 	async turnOnWith(
 		number: string,
 		signature: string,
+		list: OnList,
 		to = this.#service,
 		tellLater = false,
 	): Promise<string> {
-		const bytes = onBytes(this.id, number, to.address, to.store);
+		const bytes = onBytes(this.id, number, to.address, to.store, list);
 
 		if (!this.#use(number) || !(await verified(this.device.approval.public, signature, bytes))) {
 			return "not approved";
+		}
+
+		// Asked again in each write below, as the list can change until then.
+		const fits = (now: Stored | undefined) => list !== "empty" || this.#isEmpty(now, to);
+
+		if (!fits(this.storage.read())) {
+			return CHANGED;
 		}
 
 		if (!this.#reachable.some((one) => isSame(one, to))) {
@@ -600,17 +628,21 @@ export class Mac implements Target {
 		}
 
 		if (now === undefined || !this.#isRegistered(now)) {
-			return this.#register(to);
+			return this.#register(to, fits);
 		}
 
 		// The service will be told again what this Mac has, so it is no longer owed the rest.
-		await this.#change(async (item) =>
-			item?.on === false
-				? { answer: "on", next: { on: true, owes: false } }
-				: { answer: "on already" },
-		);
+		const turned = await this.#change(async (item) => {
+			if (!fits(item)) {
+				return { answer: CHANGED };
+			}
 
-		return this.#ask();
+			return item?.on === false
+				? { answer: "on", next: { on: true, owes: false } }
+				: { answer: "on already" };
+		});
+
+		return turned === CHANGED ? turned : this.#ask();
 	}
 
 	/**
@@ -691,14 +723,18 @@ export class Mac implements Target {
 	 * as it was. For a move, `left` is the version that turned Connect off at the old service, and what that
 	 * service is owed, if anything: the write that changes the service is this one.
 	 */
-	async #register(to: Service, left?: Left): Promise<string> {
+	async #register(
+		to: Service,
+		fits: (now: Stored | undefined) => boolean,
+		left?: Left,
+	): Promise<string> {
 		this.#leave();
 		this.#shut();
 
 		if (this.#registration === undefined || left !== undefined) {
 			const emptied = await this.#change(async (now) =>
-				left !== undefined && now?.print !== left.print
-					? { answer: "the list changed meanwhile" }
+				!fits(now) || (left !== undefined && now?.print !== left.print)
+					? { answer: CHANGED }
 					: {
 							answer: "emptied",
 							next: {
@@ -875,7 +911,7 @@ export class Mac implements Target {
 			return "the old service hasn't heard";
 		}
 
-		return this.#register(to, { print: then.print, owed });
+		return this.#register(to, () => true, { print: then.print, owed });
 	}
 
 	/** Tells the service this Mac asks that Connect is off here, if it hasn't given that `seen` back. */

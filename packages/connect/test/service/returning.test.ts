@@ -21,7 +21,7 @@ import {
 	soon,
 	targetOf,
 } from "../devices/household.ts";
-import { ALG, b64u, newKey, randomBytes } from "../devices/keys.ts";
+import { ALG, b64u, fields, fromB64u, newKey, randomBytes } from "../devices/keys.ts";
 import { Time } from "../devices/lines.ts";
 import type { Heard, Wire } from "../devices/lines.ts";
 import { FIRST_CALL, Mac } from "../devices/mac.ts";
@@ -244,21 +244,26 @@ describe("turning Connect on", () => {
 		const { approval, person } = mac.device;
 		const { address, store } = between;
 		const number = mac.freshNumber();
-		const good = onBytes(mac.id, number, address, store);
+		const good = onBytes(mac.id, number, address, store, "any");
 
-		expect(await soon(mac.turnOnWith(number, await person.sign(good)))).toBe("not approved");
-		expect(await soon(mac.turnOnWith(number, await approval.sign(good)))).toBe("not approved");
+		expect(await soon(mac.turnOnWith(number, await person.sign(good), "any"))).toBe("not approved");
+		expect(await soon(mac.turnOnWith(number, await approval.sign(good), "any"))).toBe(
+			"not approved",
+		);
 
 		const { id } = await newKey();
 
 		for (const bytes of [
-			(other: string) => onBytes(id, other, address, store),
-			(other: string) => onBytes(mac.id, other, "https://example.com", store),
-			(other: string) => onBytes(mac.id, other, address, "0".repeat(64)),
+			(other: string) => onBytes(id, other, address, store, "any"),
+			(other: string) => onBytes(mac.id, other, "https://example.com", store, "any"),
+			(other: string) => onBytes(mac.id, other, address, "0".repeat(64), "any"),
+			(other: string) => onBytes(mac.id, other, address, store, "empty"),
+			// As it was signed before it said anything of the list.
+			(other: string) => fields("loopback-connect/on/1", mac.id, fromB64u(other), address, store),
 		]) {
 			const other = mac.freshNumber();
 			// oxlint-disable-next-line no-await-in-loop -- one after another
-			const answer = await soon(mac.turnOnWith(other, await approval.sign(bytes(other))));
+			const answer = await soon(mac.turnOnWith(other, await approval.sign(bytes(other)), "any"));
 
 			expect(answer).toBe("not approved");
 		}
@@ -266,6 +271,107 @@ describe("turning Connect on", () => {
 		expect(mac.storage.copy()).toBe(before);
 		expect(between.calls).toBe(0);
 	});
+
+	it("takes no signature over `any` where `empty` is said", async () => {
+		const { between, mac } = await macAtHome();
+		await mac.turnOff();
+		const before = mac.storage.copy();
+		const number = mac.freshNumber();
+
+		const signature = await mac.device.approval.sign(
+			onBytes(mac.id, number, between.address, between.store, "any"),
+		);
+
+		expect(await soon(mac.turnOnWith(number, signature, "empty"))).toBe("not approved");
+		expect(mac.storage.copy()).toBe(before);
+		expect(between.calls).toBe(0);
+	});
+
+	it("over an empty list goes on where the list is empty", async () => {
+		const { between, mac, keeper } = await macAtHome();
+		await mac.turnOff();
+		const on = mac.turnOn(between, false, "empty");
+		await keeper.serve(await soon(between.call()));
+
+		expect(await soon(on)).toBe("known");
+		expect(item(mac)).toMatchObject({ on: true, listed: [], shutOut: [] });
+	});
+
+	it.each<[string, () => Promise<{ mac: Mac; between: Between; to?: Between }>]>([
+		["somebody on the list", async () => macWithPhone()],
+		[
+			"somebody shut out, and nobody on the list",
+			async () => {
+				const home = await macWithPhone();
+				const { mac, phone, between, time, wire } = home;
+				const tablet = await newPhone(between, time, "Tablet");
+				await pair(phone, tablet, [await targetOf(phone, mac)]);
+				await mac.remove(entryOf(mac, phone.device).entry);
+				await wire.quiet();
+				expect([mac.listed.length, mac.shutOut.length]).toEqual([0, 1]);
+
+				return home;
+			},
+		],
+		[
+			"a Mac that agents here may reach",
+			async () => {
+				const home = await macAtHome();
+				const { id, name } = await newDevice("mac", "Attic Mac");
+				home.mac.macs.keep([{ id, alg: ALG, name }], home.between.store);
+
+				return home;
+			},
+		],
+		[
+			"another service",
+			async () => ({ ...(await macAtHome()), to: new Between("https://connect.example.com") }),
+		],
+	])("over an empty list does nothing where there is %s", async (_what, made) => {
+		const { mac, between, to = between } = await made();
+		await mac.turnOff();
+		const before = mac.storage.copy();
+		const number = mac.freshNumber();
+		const sign = async (list: "empty" | "any") =>
+			mac.device.approval.sign(onBytes(mac.id, number, to.address, to.store, list));
+
+		expect(await soon(mac.turnOnWith(number, await sign("empty"), "empty", to))).toBe(
+			"the list changed meanwhile",
+		);
+		expect(mac.storage.copy()).toBe(before);
+		expect([mac.on, between.calls, to.calls]).toEqual([false, 0, 0]);
+
+		// The number is used up.
+		expect(await soon(mac.turnOnWith(number, await sign("any"), "any", to))).toBe("not approved");
+	});
+
+	it.each([
+		["registered", (stored: Item) => stored],
+		["to be registered anew", (stored: Item) => ({ ...stored, registeredAs: undefined })],
+	])(
+		"over an empty list does nothing where somebody comes on it just before the write, on a Mac that is %s",
+		async (_what, as) => {
+			const other = await macWithPhone();
+			const { mac, between } = await macAtHome();
+			await mac.turnOff();
+			const { storage } = mac;
+			storage.write(item(mac).stamp, as(item(mac)));
+			const { listed } = item(other.mac);
+			const write = storage.write.bind(storage);
+
+			// The first write finds that another came before it, and that one put somebody on the list.
+			storage.write = (stamp, next) => {
+				storage.write = write;
+				write(stamp, { ...item(mac), listed });
+
+				return write(stamp, next);
+			};
+
+			expect(await soon(mac.turnOn(between, false, "empty"))).toBe("the list changed meanwhile");
+			expect(item(mac)).toMatchObject({ on: false, listed });
+			expect(between.calls).toBe(0);
+		},
+	);
 
 	it("or off is a new version, which the service has before the connection closes", async () => {
 		const { between, mac, wire, keeper } = await macWithPhone();
@@ -2122,10 +2228,10 @@ describe("a Mac that moves to another service", () => {
 		const number = mac.freshNumber();
 
 		const signature = await mac.device.approval.sign(
-			onBytes(mac.id, number, between.address, between.store),
+			onBytes(mac.id, number, between.address, between.store, "any"),
 		);
 
-		expect(await soon(mac.turnOnWith(number, signature, next, true))).toBe("not approved");
+		expect(await soon(mac.turnOnWith(number, signature, "any", next, true))).toBe("not approved");
 		expect(mac.storage.copy()).toBe(before);
 	});
 });
