@@ -51,7 +51,7 @@ import { storageMappingsIn } from "../../../../tools/storage/storage.ts";
  * - The contract is the types and schemas the TypeSpec definition generates, the OpenAPI document,
  *   and how a refusal is written. It imports nothing of the package outside its own folder but that
  *   document's JSON in `openapi/`, which its document module imports as a value, and no package but
- *   Effect and Loopback's contract, for its rule for writing and reading a revision alone: the domain
+ *   Effect and Loopback's contract, for its revision rule alone: the domain
  *   imports the contract, never the reverse.
  * - The domain is the rules (claims, delivery, the text an agent is shown), so it knows Effect and
  *   the contract and nothing else.
@@ -276,11 +276,12 @@ describe("Messages' layers", () => {
 
 /*
  * What Messages shares, and holds no copy of: how a store meets newer code and is called, the
- * server's `@loopbacktools/server/restart`, which its core imports; and Loopback's contract's rule
- * for writing and reading a revision, which its contract imports, and nothing else of that contract.
- * A copy of either drifts from the original without a word, so no file in `src` declares a name the
- * shared module exports, or one of the revision rule's names, at any depth: a function, a class, a
- * constant, a type, or a member of a class, a private one included.
+ * server's `@loopbacktools/server/restart`, which its core imports; and Loopback's contract's revision
+ * rule, for writing and reading a revision and for what a server makes of the one a request names,
+ * which its contract imports, and nothing else of that contract. A copy of either drifts from the
+ * original without a word, so no file in `src` declares a name the shared module exports, or one of
+ * the revision rule's names, at any depth: a function, a class, a constant, a type, or a member of a
+ * class, a private one included.
  */
 
 /** The server's module of how a store meets newer code, as Messages imports it. */
@@ -289,8 +290,17 @@ const RESTART = "@loopbacktools/server/restart";
 /** Loopback's contract, as Messages' contract imports it. */
 const CONTRACT = "@loopbacktools/contract";
 
-/** What Messages' contract takes from Loopback's: its rule for writing and reading a revision. */
-const REVISION_RULE: ReadonlyArray<string> = ["readRevision", "RELOAD_CODE", "writeRevision"];
+/**
+ * What Messages' contract takes from Loopback's: its rule for writing and reading a revision, and for
+ * what a server makes of the one a request names.
+ */
+const REVISION_RULE: ReadonlyArray<string> = [
+	"answeredRevision",
+	"readRevision",
+	"RELOAD_CODE",
+	"ServedRevisions",
+	"writeRevision",
+];
 
 /** Where Messages takes the revision rule from Loopback's contract: its own contract, alone. */
 const CONTRACT_PART = "src/contract";
