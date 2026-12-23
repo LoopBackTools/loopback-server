@@ -213,7 +213,10 @@ const nothing = () => ({}) as Deployment;
 
 describe("the revision a client names", () => {
 	// An app with no mount: no path is a mount's.
-	const app = appOf(nothing, () => undefined, new Map());
+	const app = appOf(nothing, () => undefined, new Map(), {
+		oldest: REVISION,
+		latest: REVISION + 1,
+	});
 
 	// An environment with no bindings: the check reads none.
 	const env: EdgeEnv = {};
@@ -227,8 +230,10 @@ describe("the revision a client names", () => {
 			env,
 		);
 
-	it("refuses revision 04, 4.0 and 0x4 with reload, as any revision but this one", async () => {
+	it("refuses revision 04, 4.0 and 0x4 with reload, as any revision it doesn't serve", async () => {
 		for (const written of [
+			String(REVISION - 1),
+			String(REVISION + 2),
 			`0${REVISION}`,
 			`${REVISION}.0`,
 			`0x${REVISION.toString(16)}`,
@@ -243,8 +248,9 @@ describe("the revision a client names", () => {
 		}
 	});
 
-	it("lets through this revision, written as it is written, and a client that names none", async () => {
+	it("lets through each revision it serves, written as it is written, and a client that names none", async () => {
 		expect((await naming(String(REVISION))).status).toBe(404);
+		expect((await naming(String(REVISION + 1))).status).toBe(404);
 		expect((await naming()).status).toBe(404);
 	});
 });

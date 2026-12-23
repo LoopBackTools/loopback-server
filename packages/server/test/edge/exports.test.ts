@@ -1,5 +1,6 @@
 import { INBOX_ROUTES } from "@loopbacktools/contract";
 import type { Ask } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { appOf } from "../../src/edge/http.ts";
 import {
@@ -49,6 +50,7 @@ const SERVED = [
 			},
 			() => undefined,
 			new Map(),
+			{ oldest: REVISION, latest: REVISION },
 		)
 			.routes.map((route) => route.path)
 			.filter((path) => !path.includes("*")),

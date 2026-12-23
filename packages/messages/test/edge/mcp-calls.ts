@@ -7,7 +7,10 @@ import { Effect, Option, Predicate, Schema } from "effect";
 import { expect } from "vitest";
 import { DEV_MESSAGES, DEV_PORTS } from "../../dev/edge.ts";
 import type { DevEnv } from "../../dev/edge.ts";
-import { messagesMount } from "../../src/edge/index.ts";
+import { OLDEST_SERVED } from "../../src/contract/index.ts";
+import type { ServedRevisions } from "../../src/contract/index.ts";
+import { REVISION } from "../../src/contract/schema.ts";
+import { messagesServing } from "../../src/edge/mount.ts";
 import type { MessagesCoreRpc } from "../../src/rpc/wire.ts";
 import { TOKENS } from "./requests.ts";
 
@@ -50,6 +53,8 @@ export interface Built {
 	readonly core?: (real: MessagesCoreRpc) => MessagesCoreRpc;
 	/** Whether Messages is mounted: it is unless told, and the edge serves the inbox alone without. */
 	readonly mounted?: boolean;
+	/** The revisions of Messages' contract the mount serves: its code's own unless given. */
+	readonly revisions?: ServedRevisions;
 }
 
 /** A gate that lets Ada in, as a person, on a credential that runs out at `expiresAt`. */
@@ -76,7 +81,12 @@ const runningOutAt = (expiresAt: number) => ({
  */
 export const edgeWith = (
 	budgets: Budgets,
-	{ until, core = (real) => real, mounted = true }: Built = {},
+	{
+		until,
+		core = (real) => real,
+		mounted = true,
+		revisions = { oldest: OLDEST_SERVED, latest: REVISION },
+	}: Built = {},
 ): Edge => {
 	const edge = createEdge(
 		{
@@ -86,7 +96,7 @@ export const edgeWith = (
 		},
 		mounted
 			? [
-					messagesMount<DevEnv>({
+					messagesServing<DevEnv>(revisions, {
 						cores: (bound) => ({
 							of: (workspace, access, requestId) =>
 								core(DEV_MESSAGES.cores(bound).of(workspace, access, requestId)),

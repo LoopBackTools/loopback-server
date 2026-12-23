@@ -16,12 +16,13 @@ using OpenAPI;
  * updates arrive over the WebSocket at `/api/v1/events`, which sends a `SnapshotEvent`, a
  * `VersionEvent`, and then `AskEvent`s.
  *
- * Every response names the code that answered: `Loopback-Revision`, the revision of this contract the
- * server writes, and `Loopback-Build`, when the deploy it is from was made. A client that names the
- * revision it writes in `Loopback-Revision` on its requests learns when the server is newer than
- * itself, and is refused with `409` and the code `reload` when it names any other revision, as a page
- * from newer code does after a rollback. The event socket says it too (`VersionEvent`), and
- * `GET /api/v1/version` answers it to anyone.
+ * Every response names the revision of this contract it answers in, `Loopback-Revision`, and the code
+ * that answered, `Loopback-Build`, when the deploy it is from was made. A client names the revision it
+ * writes in `Loopback-Revision` on its requests. A server answers it in that revision while it still
+ * serves it, as each revision only adds to the one before, and refuses any other with `409` and the
+ * code `reload`, as it does a page from newer code after a rollback. A client that names none is
+ * answered in the latest. The event socket names the build too (`VersionEvent`), and
+ * `GET /api/v1/version` answers both to anyone.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback" })
@@ -31,7 +32,8 @@ namespace Loopback;
 /**
  * The contract's revisions, oldest first. Change the shape of any message and declare it here as a
  * new revision, marking what changed with `@added`, `@removed`, `@renamedFrom` or `@typeChangedFrom`:
- * every part of a deployment names the revision it writes, and newer code upgrades older messages.
+ * every part of a deployment names the revision it writes. A new revision only adds to the ones still
+ * served, so an app installed on an older one works on, and a test refuses anything more.
  * Never edit a revision that has shipped; `revisions/` holds each one frozen, and a test fails when
  * the contract no longer emits it unchanged. See docs/versioned-messages.md.
  */
@@ -1558,13 +1560,16 @@ model PausedEvent {
 }
 
 /**
- * The code a deployment serves its inbox from: the revision of this contract its server writes, and
- * when the deploy of its edge was made, as every answer names them in `Loopback-Revision` and
- * `Loopback-Build`. A page from code older than either offers a reload, and one on an older revision
- * reloads.
+ * The code a deployment serves its inbox from: the revision of this contract it answers this client in,
+ * and when the deploy of its edge was made, as every answer names them in `Loopback-Revision` and
+ * `Loopback-Build`. A page from an older build offers a reload, and one whose revision is no longer
+ * served reloads.
  */
 model ServerVersion {
-	/** The revision of this contract the server writes. */
+	/**
+	 * The revision of this contract the server answers this client in: the one the request names, where
+	 * the server serves it, and otherwise the latest it writes.
+	 */
 	revision: int32;
 
 	/** When the deploy was made. Absent where the deployment names no build. */
@@ -1572,12 +1577,11 @@ model ServerVersion {
 
 	/**
 	 * The version of `@loopbacktools/server` the deployment runs, as its release names it, so that a
-	 * deployment can be told from outside to run the release it should. Said by the edge's answer to
-	 * `GET /api/v1/version`; a store's version frame leaves it out.
+	 * deployment can be told from outside to run the release it should.
 	 */
 	@added(Revisions.r6) server?: string;
 
-	/** The commit the server was built from, in full, where its build named one; said as `server` is. */
+	/** The commit the server was built from, in full, where its build named one. */
 	@added(Revisions.r6) commit?: string;
 }
 
@@ -1594,7 +1598,18 @@ model ServerVersion {
  */
 model VersionEvent {
 	type: "version";
-	...ServerVersion;
+
+	/** The latest revision of this contract the store writes, whichever the client is on. */
+	revision: int32;
+
+	/** When the deploy was made. Absent where the deployment names no build. */
+	build?: utcDateTime;
+
+	/** Left out of a store's frame: `GET /api/v1/version` says it. */
+	@added(Revisions.r6) server?: string;
+
+	/** Left out as `server` is. */
+	@added(Revisions.r6) commit?: string;
 }
 
 /** A frame on the event socket. */

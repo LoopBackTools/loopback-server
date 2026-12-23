@@ -1,19 +1,18 @@
 import {
+	answeredRevision,
 	BUILD_HEADER,
 	EDGE_ROUTES,
 	NO_ROUTE,
 	problem,
-	readRevision,
 	RELOAD_CODE,
 	REVISION_HEADER,
 	SOCKET_LASTS_HEADER,
 	UPGRADE_REQUIRED,
 	writeRevision,
 } from "@loopbacktools/contract";
-import type { Problem } from "@loopbacktools/contract";
+import type { AnsweredRevision, Problem, ServedRevisions } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
-import { REVISION } from "@loopbacktools/contract/schema";
-import { Effect, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
@@ -22,6 +21,7 @@ import { takeIn } from "./bodies.ts";
 import type { EdgeCall } from "./call.ts";
 import { API_CORS, cors, mountCors } from "./cors.ts";
 import type { Deployment } from "./deployment.ts";
+import type { MountHeaders } from "./mount.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
@@ -46,6 +46,8 @@ declare module "./generated/runtime.gen.ts" {
 			readonly requestId: string;
 			/** The mount whose paths take the request's, by its name, when one's do. */
 			readonly mount?: string;
+			/** What the edge makes of the revision of the inbox's contract the request names. */
+			readonly revision: AnsweredRevision;
 			/** The deployment the request is served from: its ports, read from its environment. */
 			readonly deployment: Deployment;
 			/** Who the gate, and the deployment after it, let in. */
@@ -226,7 +228,7 @@ const authorizationServers = (c: Context<AppEnv>) =>
  * read and checked what it was sent.
  */
 const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
-	const call = c.get("deployment").call(c.req.raw, scopeOf(c), admitted);
+	const call = c.get("deployment").call(c.req.raw, scopeOf(c), admitted, c.get("revision").says);
 
 	if (admitted === null) {
 		return call;
@@ -344,13 +346,14 @@ const rayOf = (header: string | undefined): string | undefined =>
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
  * and the documents that describe them, each in front of the workspace's core, and each mount's
  * paths, `mountAt` naming the mount whose paths take a path (`EdgePaths`), with the headers each
- * mount's paths speak, by its name (`mountHeaders`). Built once; each request is served from the
- * deployment its environment reads as.
+ * mount's paths speak, by its name (`mountHeaders`), and `revisions`, those of the inbox's contract it
+ * serves. Built once; each request is served from the deployment its environment reads as.
  */
 export const appOf = (
 	deploymentOf: (env: EdgeEnv) => Deployment,
 	mountAt: (pathname: string) => string | undefined,
-	mountHeaders: ReadonlyMap<string, Readonly<Record<string, string>>>,
+	mountHeaders: ReadonlyMap<string, MountHeaders>,
+	revisions: ServedRevisions,
 ) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
 
@@ -362,6 +365,9 @@ export const appOf = (
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
 	app.use(async (c, next) => {
 		c.set("requestId", rayOf(c.req.header("cf-ray")) ?? crypto.randomUUID());
+		// Decided once, before anything else runs: whether the client is served, and the revision every
+		// answer to it says, so no two of them can disagree.
+		c.set("revision", answeredRevision(c.req.header(REVISION_HEADER), revisions));
 		// Which mount's path this is, if any's, read once: every middleware after asks it.
 		const mount = mountAt(c.req.path);
 
@@ -383,10 +389,11 @@ export const appOf = (
 	});
 	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
 	// cached. Every answer names the code that answered, so a client can tell when it has been updated
-	// under it: an answer to the inbox's paths the inbox's revision and build, and one to a mount's
-	// paths the headers the mount declares (`Mount.headers`), as its paths speak a contract of their
-	// own: the mount's own answers and the edge's alike, its 401, 404, 500 and 503 among them. A
-	// WebSocket's 101 is the space's own response, or a mount's, and is left as it is.
+	// under it: an answer to the inbox's paths the revision it answers the client in and the inbox's
+	// build, and one to a mount's paths the headers the mount declares (`Mount.headers`), as its paths
+	// speak a contract of their own: the mount's own answers and the edge's alike, its 401, 404, 500
+	// and 503 among them. A WebSocket's 101 is the space's own response, or a mount's, and is left as
+	// it is.
 	app.use(async (c, next) => {
 		await next();
 
@@ -408,13 +415,18 @@ export const appOf = (
 
 		if (mount !== undefined) {
 			for (const [header, value] of Object.entries(mountHeaders.get(mount) ?? {})) {
-				c.res.headers.set(header, value);
+				c.res.headers.set(
+					header,
+					Predicate.isString(value)
+						? value
+						: writeRevision(answeredRevision(c.req.header(header), value).says),
+				);
 			}
 
 			return;
 		}
 
-		c.res.headers.set(REVISION_HEADER, writeRevision(REVISION));
+		c.res.headers.set(REVISION_HEADER, writeRevision(c.get("revision").says));
 		const build = buildOf(c.env);
 
 		if (build !== undefined) {
@@ -434,15 +446,13 @@ export const appOf = (
 
 		return own === undefined ? next() : own(c, next);
 	});
-	// A client naming any revision of the contract but this code's is from other code, as a page
-	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
-	// One that names no revision is taken to write this one. A revision is read as the contract reads
-	// one (`readRevision`), so `04` or `4.0` is no name for revision 4. A mount's paths speak a
-	// contract of their own, whose revisions are the mount's to check.
+	// A client naming a revision of the contract this code doesn't serve, as a page loaded before a
+	// rollback does, is refused before anything runs, and reloads onto this code. One naming an older
+	// revision that is still served is served as any other: an installed app can't reload. One that
+	// names none is taken to write the latest. A mount's paths speak a contract of their own, whose
+	// revisions are the mount's to check.
 	app.use(async (c, next) => {
-		const named = c.req.header(REVISION_HEADER);
-
-		if (named !== undefined && c.get("mount") === undefined && readRevision(named) !== REVISION) {
+		if (c.get("mount") === undefined && !c.get("revision").served) {
 			return c.json(
 				problem(
 					RELOAD_CODE,

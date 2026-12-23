@@ -12,6 +12,7 @@ export type {
 	Mount,
 	MountCall,
 	MountCores,
+	MountHeaders,
 	MountMethods,
 	MountRequest,
 	MountServed,

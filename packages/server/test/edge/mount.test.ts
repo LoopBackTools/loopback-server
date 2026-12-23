@@ -177,6 +177,35 @@ describe("a mount's paths", () => {
 		expect(api.headers.get("Fixture-Revision")).toBeNull();
 	});
 
+	it("names the revision a request names on every answer to its paths, where the mount says which it serves", async () => {
+		const headers = { "Fixture-Revision": { oldest: 3, latest: 5 } };
+		const { edge } = await jwtDeployment({}, {}, [{ ...fixture().mount, headers }]);
+		const served = deploy({}, [{ ...fixture().mount, headers }]);
+
+		for (const [named, says] of [
+			["3", "3"],
+			["4", "4"],
+			["5", "5"],
+			[undefined, "5"],
+			// One it doesn't serve is the mount's to refuse, and is told the latest.
+			["2", "5"],
+			["6", "5"],
+			["04", "5"],
+		] as const) {
+			const naming = named === undefined ? {} : { "Fixture-Revision": named };
+
+			// oxlint-disable-next-line no-await-in-loop -- each revision is named once the one before it was answered, so a failure names the revision it was for
+			const answer = await fetchEdge(AT, { headers: { ...OWNER, ...naming } }, served);
+			expect(answer.status, named).toBe(200);
+			expect(answer.headers.get("Fixture-Revision"), named).toBe(says);
+
+			// oxlint-disable-next-line no-await-in-loop -- the edge's own refusal, made as its revision's call above is
+			const refused = await fetchEdge(AT, { headers: naming }, edge);
+			expect(refused.status, named).toBe(401);
+			expect(refused.headers.get("Fixture-Revision"), named).toBe(says);
+		}
+	});
+
 	it("serves a request naming another revision of the inbox's contract, which the inbox's API refuses", async () => {
 		const { mount } = fixture();
 		const edge = deploy({}, [mount]);

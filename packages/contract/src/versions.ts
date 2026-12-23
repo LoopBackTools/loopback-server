@@ -1,14 +1,24 @@
 import type { ProblemCode } from "./generated/requests.gen.ts";
 
 /**
- * How the parts of a deployment name the code they run, over HTTP. Every API response names the
- * revision of the contract its server writes, and the build of the deploy it is from. A client names
- * the revision it writes on every request; one naming any other revision than the server's, as a
- * page from newer code does after a rollback, is refused with `409` and the problem code `reload`.
- * See docs/versioned-messages.md.
+ * How the parts of a deployment name the code they run, over HTTP. A client names the revision of the
+ * contract it writes on every request, and every API response names the revision it answers that client
+ * in, the client's own where the server serves it and the latest otherwise, and the build of the deploy
+ * it is from (`answeredRevision`). A client naming a revision that isn't served, as a page from newer
+ * code does after a rollback, is refused with `409` and the problem code `reload`. See
+ * docs/versioned-messages.md.
  */
 export const REVISION_HEADER = "Loopback-Revision";
 export const BUILD_HEADER = "Loopback-Build";
+
+/**
+ * The oldest revision a server still serves. From this one on a revision only ever adds to the one
+ * before it, so one answer suits every client that names one from here to the latest, and an app
+ * installed months ago is served as it was. Raising it ends that for every app that still names the
+ * revision left behind, so it is raised only to remove something, and only once nobody needs it
+ * (docs/versioned-messages.md, "A revision is retired only to remove something").
+ */
+export const OLDEST_SERVED = 6;
 
 /**
  * How a revision of the contract is written wherever one is named: in `REVISION_HEADER`, in a
@@ -38,7 +48,43 @@ export const readRevision = (header: string | null | undefined): number | undefi
 		: undefined;
 };
 
-/** The problem code a request from newer code than the server's is refused with: reload onto it. */
+/** The revisions of a contract a server serves: every one from `oldest` to `latest`, the one it writes. */
+export interface ServedRevisions {
+	readonly oldest: number;
+	readonly latest: number;
+}
+
+/** What a server makes of the revision a request names. */
+export interface AnsweredRevision {
+	/** Whether the request is served, or refused with `RELOAD_CODE`. */
+	readonly served: boolean;
+	/** The revision every answer to the request says, its header and any body that names one alike. */
+	readonly says: number;
+}
+
+/**
+ * What a server that serves `revisions` makes of a request whose header names `named`: one it serves
+ * is told it, whatever the latest is, as the latest only adds to it, so a client that takes a later
+ * number for the end of its own never meets one. A request naming none is told the latest. One naming
+ * a later revision, as after a rollback, an older one than is served, or one written as no code writes
+ * it (`readRevision`), is refused, and told the latest.
+ */
+export const answeredRevision = (
+	named: string | null | undefined,
+	{ oldest, latest }: ServedRevisions,
+): AnsweredRevision => {
+	if (named === null || named === undefined) {
+		return { served: true, says: latest };
+	}
+
+	const revision = readRevision(named);
+
+	return revision !== undefined && revision >= oldest && revision <= latest
+		? { served: true, says: revision }
+		: { served: false, says: latest };
+};
+
+/** The problem code a request naming a revision the server doesn't serve is refused with: reload onto it. */
 export const RELOAD_CODE = "reload" satisfies ProblemCode;
 
 /**

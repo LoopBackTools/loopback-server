@@ -126,7 +126,13 @@ const EditSchema = Schema.Struct({
 	says: Words,
 });
 
-const ClientFrameSchema = Schema.Union([HelloSchema, PointerSchema, SelectSchema, EditSchema]);
+/** What a page sends its room: each revision's frames are frozen with it (scripts/room-frames.ts). */
+export const ClientFrameSchema = Schema.Union([
+	HelloSchema,
+	PointerSchema,
+	SelectSchema,
+	EditSchema,
+]);
 
 export type Hello = typeof HelloSchema.Type;
 
@@ -285,7 +291,8 @@ const RefusedSchema: Schema.Codec<Refused> = Schema.Struct({
 	rev: Schema.optionalKey(Whole),
 });
 
-const ServerFrameSchema: Schema.Codec<ServerFrame> = Schema.Union([
+/** What a room sends its pages: each revision's frames are frozen with it (scripts/room-frames.ts). */
+export const ServerFrameSchema: Schema.Codec<ServerFrame> = Schema.Union([
 	AdmittedSchema,
 	PeersSchema,
 	PointerOutSchema,

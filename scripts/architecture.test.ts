@@ -510,7 +510,7 @@ const WIRE_READERS = {
 			"packages/messages/src/rpc/calls.ts",
 			"packages/messages/src/core/core.ts",
 			"packages/messages/src/edge/ports.ts",
-			"packages/messages/src/edge/index.ts",
+			"packages/messages/src/edge/mount.ts",
 		],
 	},
 } as const satisfies Readonly<Record<string, WireRule>>;

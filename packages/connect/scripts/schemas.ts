@@ -20,28 +20,10 @@ import { Predicate } from "effect";
 import type { Schema } from "effect";
 import type { Definitions } from "effect/JsonSchema";
 import { SPEC_VOCABULARIES } from "../src/contract/generated/vocabularies.gen.ts";
+import { GROWABLE } from "./growable.ts";
 
 /** The name of the synthetic schema that makes the generator emit every other one. */
 const ROOT = "LoopbackConnectRoot";
-
-/** The unions a release can grow, by name. */
-interface Growable {
-	readonly [union: string]: { readonly member: string; readonly type?: string };
-}
-
-/**
- * Each union a release can grow: the member that reads what it can't, and that member's type, where the
- * union hasn't got it already. Each must match exactly once, so a union renamed in the spec fails loudly.
- */
-const GROWABLE: Growable = {
-	FromMac: { member: "unknownMessage", type: "UnknownMessage" },
-	ToMac: { member: "unknownMessage", type: "UnknownMessage" },
-	Kind: { member: 'unknownAs("unknown")', type: '"unknown"' },
-	Presence: { member: 'unknownAs("unknown")', type: '"unknown"' },
-	Way: { member: 'unknownAs("unknown")', type: '"unknown"' },
-	TunnelStatus: { member: 'unknownAs("making")' },
-	MacDoing: { member: 'unknownAs("awake")' },
-};
 
 /** What an import from `../unknown.ts` has to name for a member, or for a type that isn't written out. */
 const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readRevision, writeRevision } from "../src/versions.ts";
+import { answeredRevision, readRevision, writeRevision } from "../src/versions.ts";
 import { REVISION } from "../src/schema.ts";
 
 /**
@@ -52,5 +52,30 @@ describe("a revision in its header", () => {
 
 		expect(readRevision(null)).toBeUndefined();
 		expect(readRevision(undefined)).toBeUndefined();
+	});
+});
+
+/** What a server makes of the revision a request names, and what it tells the client that named it. */
+describe("the revision a request is answered in", () => {
+	const served = { oldest: 6, latest: 8 };
+
+	it("is the one it names, wherever the server serves it, and never the latest beside it", () => {
+		for (const named of ["6", "7", "8"]) {
+			expect(answeredRevision(named, served), named).toEqual({ served: true, says: Number(named) });
+		}
+	});
+
+	it("is the latest where it names none", () => {
+		expect(answeredRevision(undefined, served)).toEqual({ served: true, says: 8 });
+		expect(answeredRevision(null, served)).toEqual({ served: true, says: 8 });
+	});
+
+	it("is the latest, and a refusal, where the server doesn't serve the one it names", () => {
+		for (const named of ["5", "9", "0", "06", "6.0", "0x6", "+6", " 6", "", "six"]) {
+			expect(answeredRevision(named, served), JSON.stringify(named)).toEqual({
+				served: false,
+				says: 8,
+			});
+		}
 	});
 });

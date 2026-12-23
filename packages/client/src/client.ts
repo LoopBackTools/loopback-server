@@ -193,10 +193,12 @@ const lastsOf = (header: string | null): number | undefined =>
 
 /**
  * Whether Loopback has been updated under this client, so that reloading the page would bring its
- * code level with the server's. `available` once a later build of the same revision of the contract
- * answers: a reload is worth offering. `required` once the server writes a later revision than this
- * client reads, or refuses this client as from a newer one, as it does after a rollback: what it
- * sends may no longer be read, nor what it hears drawn. It never goes back.
+ * code level with the server's. `available` once a later build answers this client in its own
+ * revision of the contract, as a server on a later one does while it serves this one: a reload is
+ * worth offering. `required` once the server refuses this client's revision, as one that no longer
+ * serves it does, or one rolled back to before it; or answers in a later one, as only a server that
+ * doesn't serve this client's does: what this client sends may no longer be read, nor what it hears
+ * drawn. It never goes back.
  */
 export type Update = "none" | "available" | "required";
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+Loopback's contract is unchanged, at revision 6, and Messages' at revision 2. A deployment has nothing to set.
+One breaking change to what a deployment compiles against, for one with a mount of its own that names
+revisions: `MountHeaders`, below.
+
+- **A server goes on answering the revisions before its latest.** It answered only a client that named its own
+  revision of the contract, so the first server on a later one would have stopped every installed app until it
+  was updated. From this release a client naming any revision from `OLDEST_SERVED` (6) to the latest is served,
+  and `Loopback-Revision` and `GET /api/v1/version` say the revision that client named. One naming none is
+  answered in the latest. Any other is refused with 409 `reload`, as before. Messages does the same from its
+  revision 2.
+- **A later revision only adds to the ones still served,** and a check in the build refuses one that does more.
+  [Versioned messages](docs/versioned-messages.md), "Serving older revisions", says what may be added, what an
+  installed app does about it, and when a revision may be retired.
+- **A page left open over a deploy that raises the revision is offered a reload,** where it was made to reload.
+  Its own revision is still served, so it goes on working.
+- **A mount may declare a header with the range of revisions it serves,** as `{ oldest, latest }`, and the edge
+  then names the one each request named (`MountHeaders`). A header with a text goes on being said as it is. The
+  type of a header's value grows by that, so code that reads a mount's headers takes both.
+- **The contract exports `answeredRevision`, `OLDEST_SERVED` and `ServedRevisions`,** the one rule the edge
+  answers a client's revision by, for a host that serves routes of its own.
+
 ## [0.13.0] - 2026-12-22
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, and the cores' RPC at revision 2.

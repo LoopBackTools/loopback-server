@@ -40,14 +40,14 @@ So old code met a new message and guessed.
 
 ## Where old and new code meet
 
-| Crossing                                              | How old and new meet                                                                                                                                               | Now                                                                                                                                                            |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Worker → space** (`call(method, args)`)          | A new Worker calls a space still on old code. Cloudflare defers an active Durable Object's code update for up to 5 minutes by default.                             | Every call names its revision and build. A space on older code refuses it as `Outdated` and restarts onto the new. Arguments are decoded before anything runs. |
-| **2. Space and server → inbox** (socket frames, REST) | A tab opened before a deploy keeps its old bundle. A hibernated inbox socket also survives the space moving to new code, so an old tab can be talking to new code. | Every response names the server's revision and build, the ticket each socket opens with among them. The client decodes every frame and response.               |
-| **3. Inbox → server** (replies, uploads)              | An old tab sends what the old contract knew. After a rollback, a newer tab sends to older code.                                                                    | A request naming any other revision is refused with `409` `reload` before anything runs. Strict validation stays.                                              |
-| **4. Stored asks**                                    | New code reads rows old code wrote, always. Old code reads rows new code wrote: after a rollback, and inside the window above (the incident).                      | Every row names its revision. One newer than the code, or one that doesn't decode, is passed over, and the second is logged. Migrations only run forward.      |
-| **5. Agents over MCP**                                | An agent holds the tool list it fetched when its session started.                                                                                                  | MCP versions its own protocol per request. Tool inputs are validated strictly.                                                                                 |
-| **6. A Worker → a core** (RPC over a binding)         | An edge, a host's own Worker, or a core's own hook calls a core on another release: during a rollout, a rollback, or a split deploy of core and edge.              | Every call and answer names `rpc`, the revision of how an answer is carried; the callee answers the highest it has at or below the caller's (below).           |
+| Crossing                                              | How old and new meet                                                                                                                                               | Now                                                                                                                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Worker → space** (`call(method, args)`)          | A new Worker calls a space still on old code. Cloudflare defers an active Durable Object's code update for up to 5 minutes by default.                             | Every call names its revision and build. A space on older code refuses it as `Outdated` and restarts onto the new. Arguments are decoded before anything runs.                                                   |
+| **2. Space and server → inbox** (socket frames, REST) | A tab opened before a deploy keeps its old bundle. A hibernated inbox socket also survives the space moving to new code, so an old tab can be talking to new code. | Every response names the revision it answers in, the client's own where the server serves it, and the server's build, the ticket each socket opens with among them. The client decodes every frame and response. |
+| **3. Inbox → server** (replies, uploads)              | An old tab sends what the old contract knew. After a rollback, a newer tab sends to older code.                                                                    | A request naming a revision still served is answered as one on the latest is. One naming any other is refused with `409` `reload` before anything runs. Strict validation stays.                                 |
+| **4. Stored asks**                                    | New code reads rows old code wrote, always. Old code reads rows new code wrote: after a rollback, and inside the window above (the incident).                      | Every row names its revision. One newer than the code, or one that doesn't decode, is passed over, and the second is logged. Migrations only run forward.                                                        |
+| **5. Agents over MCP**                                | An agent holds the tool list it fetched when its session started.                                                                                                  | MCP versions its own protocol per request. Tool inputs are validated strictly.                                                                                                                                   |
+| **6. A Worker → a core** (RPC over a binding)         | An edge, a host's own Worker, or a core's own hook calls a core on another release: during a rollout, a rollback, or a split deploy of core and edge.              | Every call and answer names `rpc`, the revision of how an answer is carried; the callee answers the highest it has at or below the caller's (below).                                                             |
 
 Frontends built on the SDK, including a host's own, meet crossings 2 and 3 through the SDK.
 
@@ -63,13 +63,11 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
    write is checked strictly, as now.
 6. **Every revision's messages are kept as frozen examples,** and current code must read all of them.
 
-Revision 4 is the first. A caller naming any revision but the server's own in `Loopback-Revision`,
-or naming it other than as code writes it (`04`, `4.0`), is refused with `409` and the code `reload`
-before anything runs. Revision 5 changes only an agent's input, which names no revision, so a page
-from revision 4 meeting a server on 5 reloads onto the page that server's deployment serves, and no
-request body needs upgrading. Every part writes a revision and reads one by the contract's one rule,
-`writeRevision` and `readRevision`: its exact decimal, and nothing else. There is nothing to upgrade
-from: no frozen older revision, no upgrade function, no row written at another revision.
+Revision 4 is the first, and revision 6 the oldest still served (`OLDEST_SERVED`). Every part writes a
+revision and reads one by the contract's one rule, `writeRevision` and `readRevision`: its exact
+decimal, and nothing else. A row and a call name one too, and code newer than either reads it. No
+message of the inbox's contract has had to be upgraded yet, and between revisions still served none ever
+is, as each only adds to the one before it ("Serving older revisions", below).
 
 A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
 it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the
@@ -78,6 +76,124 @@ pack while one is, as a published revision can't be taken back. `pnpm pack:unrel
 server line while one is, for vendoring it during development, never for publishing: every package
 at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`, and marked
 `private`, so publishing refuses it. It refuses when none is open.
+
+## Serving older revisions
+
+A web page reloads onto the page its server serves. An app installed on someone's phone or Mac can't:
+its update waits on a store's review, and then on each person installing it. So a server goes on
+answering the revisions before its latest, from `OLDEST_SERVED` on, and an installed app works on as it
+was. The inbox's contract serves revision 6 and later, and Messages' revision 2 and later. Connect's
+contract is at its first.
+
+### A revision only adds
+
+Every revision still served has all its messages in the latest, unchanged in meaning. One answer then
+suits every client, and nothing is converted on its way. What "adds" means depends on who reads the
+message:
+
+| A message            | A later revision may                                           | It may not                                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An answer or a frame | add a field; add a member to a union that has an `unknown` one | remove or rename a field; change its type, or how it is written; make a required one optional or nullable; add a value to an enum; change a limit either way |
+| A request            | add an optional field; loosen a limit; take another value      | add a required field; remove one; tighten a limit; take fewer values                                                                                         |
+| A route              | be added; gain a status it answers, or a header                | go, move, or change method                                                                                                                                   |
+
+- **A limit** is a length, a count of items, a range, a pattern or a format. Readers enforce them, so an
+  answer that outgrew one would show as "can't be shown". Tightening one is no safer: the edge checks each
+  answer against the contract before it goes, and what is stored was written under the looser limit. So
+  an answer's limits stay as they are, and what needs another goes in a new field.
+- **A message both sent and read back,** as a reply is, may do only what both rows allow. Nor does a
+  request's limit loosen past that of the answer's field that stores what it sent.
+- **A new value is not a new member.** A reader that meets an ask, a block, a reply or a frame of a kind it
+  doesn't know shows that one thing as "can't be shown", which is true. A value has no such reading: a
+  client files an ask whose status it doesn't know as closed, so it would leave Your turn without a word.
+  So no enum an answer uses gains a value, unless its field takes any text as well, as a problem's `code`
+  does. What is new goes in a new field, and the old one keeps the nearest value its revision declares:
+
+  | Enum                        | What a reader does with it                       | So, for something new                                                                                                   |
+  | --------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+  | `AskStatus`                 | decides whose move it is, and what is listed     | a new field; the status stays the one of the three that puts the ask in the right list                                  |
+  | `Role`, `Whoami.credential` | decides what the person is offered               | a new field; the old one stays the nearest that offers no more than they may do                                         |
+  | `PermissionMode`            | is sent back as the mode the agent then works in | a new field; the old one stays the nearest that allows no more                                                          |
+  | `CloseOrigin`               | words who closed the ask                         | a new field; `agent`, `expiry` or `terminal`, whichever is true, or it is left out                                      |
+  | A line range's `side`       | places a comment on the old or new file's lines  | a new field of the anchor's, with the whole range (`lines`) left out: a range with no `side` means the new file's lines |
+  | A diagram's `syntax`        | picks what draws it                              | a new member of `Block`, which an older reader shows as "can't be shown"                                                |
+
+- **A request that replaces what is there** must not erase what its sender has never heard of. That is
+  `PUT /asks/{id}/audience`, `PUT /groups/{id}` and `PUT /groups/{id}/members`. A field added to one means
+  "leave it as it is" when left out, and has a value of its own for "none". Where that can't be said, the
+  change is a new route.
+- **A rename is an addition.** The new field goes in beside the old, and the server fills both until every
+  revision that declares the old one is retired. A field whose meaning must change keeps its meaning, and
+  the new meaning gets a new name.
+- **A new header is an addition,** as `Loopback-Socket-Lasts` was. **A new close code** is one only where
+  reconnecting is the right answer to it, as with 4002: that is what a client does on a code it doesn't
+  know.
+- **How a time is written doesn't change.** An answer's times are in UTC, to the millisecond. A build is
+  the exception, passed on just as the platform wrote it, which on Cloudflare is to the microsecond. So a
+  reader takes a time with any number of decimals.
+- **The room a thread is edited in** speaks frames of its own, outside the contract's document
+  (`packages/contract/src/room.ts`). They keep to the same table, as do the room's limits in bytes. Each
+  revision's are frozen beside it (`revisions/<n>.room.json`).
+
+What holds it: `breaksIn` (`tools/revisions`) compares every frozen revision still served with the latest,
+in each contract's `revisions.test.ts`, and refuses a keyword it doesn't know.
+`packages/contract/test/older-readers.test.ts` writes every message of the latest as full as it may be and
+reads it with each served revision's own schemas, and the other way for what a client sends. No schema shows
+that a field keeps its meaning: that is for review.
+
+### The server answers a client in the revision it names
+
+| The client names                                                | It is                 | Its answer says  |
+| --------------------------------------------------------------- | --------------------- | ---------------- |
+| none                                                            | served                | the latest       |
+| a revision from `OLDEST_SERVED` to the latest                   | served                | the one it named |
+| one later than the latest, as after a rollback                  | refused, 409 `reload` | the latest       |
+| one before `OLDEST_SERVED`, or one written as no code writes it | refused, 409 `reload` | the latest       |
+
+"Says" is the `Loopback-Revision` header of every answer, refusals, 404s and failures among them, and the
+`revision` in the body of `GET /api/v1/version`. The edge decides both once for a request, before anything
+else runs (`answeredRevision`), so they can't disagree. An installed app that hears a later number than its
+own stops and asks to be updated, so one answer that got this wrong would stop it.
+`packages/server/test/edge/older-revisions.test.ts` walks every route the contract declares, as a client on
+6 against an edge whose latest is 7.
+
+The body is the same for every client: what the latest revision declares. An older client passes over the
+fields it doesn't know, and reads a kind it doesn't know as `unknown`.
+
+A version frame goes on naming its store's revision, which a release moves before the edge. A client takes a
+later one only as a reason to ask `GET /api/v1/version`, which answers in the client's own.
+
+What names no revision is as it was: agents over MCP, the plugin's hooks, and the calls between Workers.
+
+### An installed app names the oldest revision it can work with
+
+An app may reach a server older than itself: one rolled back, or one its owner hasn't updated. Naming the
+newest revision it knows would have that server refuse it. So an app:
+
+- names the oldest revision it needs, and takes everything later as optional;
+- **reads** a later field wherever one comes, and does without where none does;
+- **sends** only the fields the revision it names declares, as a server refuses one it doesn't know with 400;
+- reaches what is later only through a later route, which an older server answers 404;
+- raises the number in an ordinary update, once every server it talks to has served the new revision for a
+  whole release line.
+
+A server someone hosts themselves may stay old for longer than that, and then refuses an app that has raised
+its number. The refusal names the server's own revision. So an app that raises its number first learns to tell
+the two apart: a refusal naming an earlier revision than its own means that the server needs updating, and
+any other that the app does.
+
+### A revision is retired only to remove something
+
+Serving an older revision costs nothing while each only adds, so no date is set on one. Retiring one raises
+`OLDEST_SERVED`, and needs all three:
+
+1. something to remove that can't be left in place;
+2. twelve months since an update was released that names a later revision, in each app that named it;
+3. no request naming it for 90 days on the deployments we run, which count them from the request's header.
+
+They hold back only a removal: an addition ships at once. A client that still names a retired revision is
+refused with 409 `reload`, which an app shows as an update being required. The changelog says which revision
+went and why.
 
 ## The RPC answer's revision
 
@@ -194,8 +310,9 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 ### 2. Space and server → inbox
 
-- **Every REST response carries the server's revision and build,** as the `Loopback-Revision` and
-  `Loopback-Build` headers, refusals and 404s included.
+- **Every REST response carries the revision it answers in and the server's build,** as the
+  `Loopback-Revision` and `Loopback-Build` headers, refusals and 404s included. The revision is the one the
+  client named, where the server serves it, and the latest otherwise.
 - **A ticket's answer says how long its socket lasts,** as `Loopback-Socket-Lasts`, in whole seconds. It
   is a header and no member of the answer, as a revision's messages never change.
 - **Every socket connection begins with one:** the SDK fetches a one-time ticket before each connect
@@ -243,16 +360,19 @@ logic changes as well as shapes. A tab only has to read the messages.
   any inbox socket another build accepted with `1012` as soon as it finds it, which is the first
   time it uses its sockets after waking, instead of sending it frames its page may not read. The
   inbox reconnects and starts again from a snapshot and a `version` frame.
-- **The SDK's `update`** is `none`, `available` once a later build of the same revision answers or
-  a `version` frame names one, or `required` once an answer names a later revision (never a frame) or
-  the server refuses the client as newer. It never goes back, so a repeated or earlier `version` frame changes nothing. The
-  build it measures against is the page's: the first build any client in the tab heard, since a host
-  makes one client per workspace and one made after a deploy would otherwise treat the new build as
-  the page's own. A page that loaded before an SDK knew this frame skips it, as it skips any frame
+- **The SDK's `update`** is `none`, `available` once a later build answers in the page's own revision or
+  a `version` frame names one, or `required` once the server refuses the page's revision, or an answer
+  names a later one (never a frame), as only a server that doesn't serve the page's does. It never goes
+  back, so a repeated or earlier `version` frame changes nothing. The build it measures against is the
+  page's: the first build any client in the tab heard, since a host makes one client per workspace and
+  one made after a deploy would otherwise treat the new build as the page's own. A page that loaded before an SDK knew this frame skips it, as it skips any frame
   type it doesn't know.
-- **A tab on an older revision reloads,** at a moment that loses nothing: question and review notes
-  are kept in `localStorage`. A tab on the same revision but an older build
-  offers a reload, without forcing one.
+- **A tab from an older build offers a reload, without forcing one,** whether or not its revision is older
+  too: a revision still served goes on working. At worst it draws a new kind of ask as "can't be shown",
+  beside the offer. A deployment that names no build has nothing to offer it by, and an open page there goes
+  on as it was until the person reloads it.
+- **A tab whose revision isn't served reloads,** after a rollback to before it or once it is retired, at a
+  moment that loses nothing: question and review notes are kept in `localStorage`.
 - **The SDK decodes every frame and response** with schemas generated from the contract. Each union a
   release can grow (kinds of ask, reply outcomes, content blocks, event types, and from revision 4
   the changes to an ask a host's ask-events port is handed) gets an `unknown` member. The SDK's
@@ -261,13 +381,12 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 ### 3. Inbox → server
 
-- Requests carry `Loopback-Revision`. A server refuses a request naming any revision but its own
-  with `409` and the code `reload`, and the SDK reloads. A request from newer code meets it after a
-  rollback; once a later revision exists, the inbox's server on it upgrades an older request body
-  instead. Messages keeps refusing an HTTP request at another revision with `409` `reload`: its HTTP
-  clients are the SDK and the view, which reload onto the server's own version, and agents reach
-  Messages over MCP, whose requests its board upgrades ([Messages](messages.md), "Versions").
-- Strict validation of the current revision stays.
+- Requests carry `Loopback-Revision`. A server takes one naming any revision it serves, and refuses any
+  other with `409` and the code `reload`, on which the SDK reloads. A request from newer code meets that
+  after a rollback. An older request body needs no upgrade, as the latest takes everything an older revision
+  still served could send. Messages' HTTP routes do the same by their own header, and agents reach Messages
+  over MCP, whose requests its board upgrades ([Messages](messages.md), "Versions").
+- Strict validation stays, by the latest revision.
 
 ### 4. Stored asks
 

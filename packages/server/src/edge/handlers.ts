@@ -1,5 +1,4 @@
 import { peopleOf, problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
-import { REVISION } from "@loopbacktools/contract/schema";
 import type { Context } from "hono";
 import type { CoreCalls, FileAnswer } from "../rpc/types.ts";
 import { wrapTicket } from "./addresses.ts";
@@ -178,7 +177,7 @@ export const HANDLERS = {
 	// Which code serves the API is the edge's to say, to anyone: no core is reached, and so no store
 	// is woken, as a page asking each time it comes back into view would otherwise wake its own.
 	Versions_read: async (call) => {
-		const said = { revision: REVISION, server: VERSION };
+		const said = { revision: call.revision, server: VERSION };
 		const built = call.build === undefined ? said : { ...said, build: call.build };
 
 		return { status: 200, body: COMMIT === undefined ? built : { ...built, commit: COMMIT } };

@@ -15,14 +15,29 @@ export * from "./generated/requests.gen.ts";
 
 export * from "./generated/vocabularies.gen.ts";
 
-export { API_PATH, FOR_HEADER, LABEL_HEADER, NO_ROUTE, PREFIX, REVISION_HEADER } from "./wire.ts";
+export {
+	API_PATH,
+	FOR_HEADER,
+	LABEL_HEADER,
+	NO_ROUTE,
+	OLDEST_SERVED,
+	PREFIX,
+	REVISION_HEADER,
+} from "./wire.ts";
 
 /**
  * How a revision of Messages' contract is written where one is named, in `REVISION_HEADER`, and read
- * back, and the code a request from other code than the server's is refused with: Loopback's
- * contract's own, the one rule both contracts name a revision by.
+ * back, what a server makes of the one a request names, and the code a request naming one it doesn't
+ * serve is refused with: Loopback's contract's own, the one rule both contracts name a revision by.
  */
-export { readRevision, RELOAD_CODE, writeRevision } from "@loopbacktools/contract";
+export {
+	answeredRevision,
+	readRevision,
+	RELOAD_CODE,
+	writeRevision,
+} from "@loopbacktools/contract";
+
+export type { ServedRevisions } from "@loopbacktools/contract";
 
 /**
  * Every code Messages refuses a request with (`ProblemCode`). A client matches a refusal by one of

@@ -5,7 +5,7 @@ import { Effect, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Messages, MessagesClient } from "../../src/client/index.ts";
 import type { Update } from "../../src/client/index.ts";
-import { REVISION_HEADER } from "../../src/contract/index.ts";
+import { OLDEST_SERVED, REVISION_HEADER } from "../../src/contract/index.ts";
 import { Page, REVISION } from "../../src/contract/schema.ts";
 import { MessagesCore } from "../../src/core/index.ts";
 import { messagesMount } from "../../src/edge/index.ts";
@@ -16,10 +16,11 @@ import { BASE, closeAll, freshBoard, holderToken, ok, post, send, TOKENS } from 
 
 /**
  * Messages' revision on its crossings past the core, as the server's own (docs/versioned-messages.md):
- * every answer of the mount's names the revision of Messages' contract its code writes
- * (`Loopback-Messages-Revision`); a request naming another is refused `reload`, running nothing; its
- * client names its own on every request, and hears when Messages has been updated under it; and the
- * edge sends a workspace's core nothing until the core speaks the edge's revision or a later one.
+ * every answer of the mount's names a revision of Messages' contract (`Loopback-Messages-Revision`),
+ * the one the request named where the mount serves it, and the latest otherwise; a request naming one
+ * it doesn't serve is refused `reload`, running nothing; its client names its own on every request, and
+ * hears when Messages no longer serves it; and the edge sends a workspace's core nothing until the core
+ * speaks the edge's revision or a later one.
  */
 
 afterEach(async () => {
@@ -99,11 +100,18 @@ describe("Messages' revision over HTTP", () => {
 		}
 	});
 
-	it("refuses a request naming another revision 409 reload, running nothing, and serves one naming none", async () => {
+	it("refuses a request naming a revision it doesn't serve 409 reload, running nothing, and serves one naming none", async () => {
 		const board = freshBoard();
 		const writer = await holderToken(TOKENS.ada.agents, board, "writer");
 
-		for (const revision of [String(REVISION + 1), String(REVISION - 1), "01", "1.0", "r1", ""]) {
+		for (const revision of [
+			String(REVISION + 1),
+			String(OLDEST_SERVED - 1),
+			`0${REVISION}`,
+			`${REVISION}.0`,
+			"r2",
+			"",
+		]) {
 			// oxlint-disable-next-line no-await-in-loop -- one revision after another, each refused before it runs
 			const refused = await send("/post", {
 				method: "POST",
@@ -125,6 +133,43 @@ describe("Messages' revision over HTTP", () => {
 		const page = ok(await readNaming(board, TOKENS.ada.agents, undefined), Page);
 
 		expect(page.entries.map(({ kind }) => kind)).toEqual(["claimed"]);
+	});
+
+	it("answers a request in the older revision it names, where the mount still serves it, on every answer", async () => {
+		const latest = REVISION + 1;
+		const edge = edgeWith(budgetsFor("free"), { revisions: { oldest: REVISION, latest } });
+
+		const ask = (path: string, revision: string | undefined, token?: string) => {
+			const headers = new Headers(naming(revision));
+
+			if (token !== undefined) {
+				headers.set("Authorization", `Bearer ${token}`);
+			}
+
+			return edge(new Request(`${BASE}${path}`, { headers }));
+		};
+
+		for (const [path, token, status] of [
+			["/boards", TOKENS.ada.agents, 200],
+			["/nowhere", TOKENS.ada.agents, 404],
+			["/boards", undefined, 401],
+			["/boards/a-board/live", TOKENS.ada.inbox, 426],
+		] as const) {
+			for (const [named, says] of [
+				[NAMED, NAMED],
+				[String(latest), String(latest)],
+				[undefined, String(latest)],
+			] as const) {
+				// oxlint-disable-next-line no-await-in-loop -- one request at a time, so a failure names the one it was for
+				const answer = await ask(path, named, token);
+				expect(answer.status, path).toBe(status);
+				expect(answer.headers.get(REVISION_HEADER), `${path}, naming ${named}`).toBe(says);
+			}
+		}
+
+		const refused = await ask("/boards", String(latest + 1), TOKENS.ada.agents);
+		expect(refused.status).toBe(409);
+		expect(refused.headers.get(REVISION_HEADER)).toBe(String(latest));
 	});
 
 	it("is a header the inbox's origin may send and read across origins, as the edge's CORS says", async () => {
@@ -281,6 +326,26 @@ describe("the Messages client, across versions", () => {
 		stop();
 
 		expect(named).toEqual([NAMED]);
+		expect(heard).toEqual(["none"]);
+	});
+
+	it("goes on, with no update to ask for, where the server writes a later revision and still serves its own", async () => {
+		const edge = edgeWith(budgetsFor("free"), {
+			revisions: { oldest: REVISION, latest: REVISION + 1 },
+		});
+
+		const client = new MessagesClient({
+			baseUrl: "https://messages.test",
+			token: TOKENS.ada.agents,
+			fetch: async (input, init) => edge(new Request(input, init)),
+		});
+
+		const heard: Array<Update> = [];
+		const stop = client.onUpdate((update) => heard.push(update));
+
+		await client.boards();
+		stop();
+
 		expect(heard).toEqual(["none"]);
 	});
 

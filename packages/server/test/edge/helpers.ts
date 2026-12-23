@@ -1,5 +1,5 @@
 import { EVENTS_PROTOCOL, REVISION_HEADER, TICKET_PROTOCOL_PREFIX } from "@loopbacktools/contract";
-import type { Ask, Reply } from "@loopbacktools/contract";
+import type { Ask, Reply, ServedRevisions } from "@loopbacktools/contract";
 import type { ServerFrame } from "@loopbacktools/contract/room";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
@@ -7,6 +7,7 @@ import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc/index.ts";
+import { edgeServing } from "../../src/edge/edge.ts";
 import { createEdge, jwtGate, rpcOf } from "../../src/edge/index.ts";
 import { coreCalls } from "../../src/rpc/calls.ts";
 import type { CoreAdapter } from "../../src/rpc/calls.ts";
@@ -95,6 +96,16 @@ export const deploy = (
 	ports: Partial<EdgePorts<Env>>,
 	mounts: ReadonlyArray<Mount<Env>> = [],
 ): Edge => createEdge({ ...PORTS, ...ports }, mounts);
+
+/**
+ * `deploy`'s edge, serving `revisions` of the inbox's contract: one whose latest is later than a
+ * client's is what an app installed before a release meets after it.
+ */
+export const deployServing = (
+	revisions: ServedRevisions,
+	ports: Partial<EdgePorts<Env>> = {},
+	mounts: ReadonlyArray<Mount<Env>> = [],
+): Edge => edgeServing(revisions, { ...PORTS, ...ports }, mounts);
 
 /** The login a JWT-gated deployment trusts, and the audience its tokens are for. */
 export const ISSUER = "https://login.test";
@@ -392,36 +403,41 @@ export const refusedIn = (
 	return JSON.parse(textOf(result ?? {})) as JsonObject;
 };
 
-/** A deployment whose core throws `error` at one call, a question's unless named, and answers everything else. */
-export const breaking = (error: Error, broken = "askQuestion") =>
-	deploy({
-		cores: (bound) => ({
-			of: () =>
-				new Proxy(rpcOf(bound.CORE), {
-					get(target, name) {
-						if (name === broken) {
-							return async () => {
-								throw error;
-							};
-						}
-
-						// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-						const value: unknown = Reflect.get(target, name);
-
-						if (!Predicate.isFunction(value)) {
-							return value;
-						}
-
-						return (...args: Array<unknown>) => {
-							// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-							const result: unknown = Reflect.apply(value, target, args);
-
-							return result;
+/** Ports whose core throws `error` at one call, a question's unless named, and answers everything else. */
+export const breakingPorts = (
+	error: Error,
+	broken = "askQuestion",
+): Pick<EdgePorts<Env>, "cores"> => ({
+	cores: (bound) => ({
+		of: () =>
+			new Proxy(rpcOf(bound.CORE), {
+				get(target, name) {
+					if (name === broken) {
+						return async () => {
+							throw error;
 						};
-					},
-				}),
-		}),
-	});
+					}
+
+					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+					const value: unknown = Reflect.get(target, name);
+
+					if (!Predicate.isFunction(value)) {
+						return value;
+					}
+
+					return (...args: Array<unknown>) => {
+						// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
+						const result: unknown = Reflect.apply(value, target, args);
+
+						return result;
+					};
+				},
+			}),
+	}),
+});
+
+/** A deployment on `breakingPorts`. */
+export const breaking = (error: Error, broken?: string) => deploy(breakingPorts(error, broken));
 
 /** The open ask in the owner's space matching `test`, once it appears. */
 export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER): Promise<Ask> => {

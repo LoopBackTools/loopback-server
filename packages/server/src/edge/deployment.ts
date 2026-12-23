@@ -61,9 +61,14 @@ export interface Deployment {
 	/**
 	 * One request's call, for the caller the gate let in, or for no one (`callsOf`). It is made once the
 	 * whole of the request is in: for a caller whose credential has run out by then it isn't, and
-	 * `Unauthorized` is thrown.
+	 * `Unauthorized` is thrown. `revision` is the one every answer to the request says.
 	 */
-	readonly call: (request: Request, scope: RequestScope, admitted: Admitted | null) => EdgeCall;
+	readonly call: (
+		request: Request,
+		scope: RequestScope,
+		admitted: Admitted | null,
+		revision: number,
+	) => EdgeCall;
 	/**
 	 * The MCP endpoint, for this deployment's budgets and the edge's mounts: serves a request the gate
 	 * let in, with the parts of the mounts that serve the caller.
@@ -215,7 +220,7 @@ export const callsOf =
 		checkRevision,
 		build,
 	}: Calling): Deployment["call"] =>
-	(request, scope, admitted) => {
+	(request, scope, admitted, revision) => {
 		const look = () => {
 			if (admitted !== null) {
 				stillIn(admitted);
@@ -255,6 +260,7 @@ export const callsOf =
 			signal: request.signal,
 			expiresAt: admitted?.expiresAt ?? Number.POSITIVE_INFINITY,
 			requestId: scope.requestId,
+			revision,
 			inbox: looking(inbox, look),
 			people: looking(people, look),
 			feedback: feedback === undefined ? undefined : looking(feedback, look),

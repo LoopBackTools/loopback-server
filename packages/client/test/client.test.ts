@@ -1,13 +1,17 @@
 import {
+	answeredRevision,
 	BUILD_HEADER,
 	RECONNECT_ONTO_NEW_CODE,
 	RELOAD_CODE,
 	REVISION_HEADER,
+	writeRevision,
 } from "@loopbacktools/contract";
+import type { ServedRevisions } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Predicate } from "effect";
+import type { Schema } from "effect";
 import {
 	anchorProblem,
 	ApiError,
@@ -935,6 +939,104 @@ describe("an update to Loopback under the client", () => {
 		await client.recheck();
 		await until(() => client.update.getSnapshot() !== "none");
 		expect(client.update.getSnapshot()).toBe("required");
+		stop();
+	});
+});
+
+/**
+ * A page and the edge it reaches on two revisions of the contract, as between a deploy and the page's
+ * reload, or after a rollback. The edge answers by the contract's own rule (`answeredRevision`).
+ */
+describe("a page on one revision, against an edge on another", () => {
+	const BUILD = "2026-11-01T10:00:00.000Z";
+	const LATER = "2026-11-01T11:00:00.000Z";
+	const whoami = { space: "default", actor: { id: "owner" }, credential: "person" };
+
+	/** The edge in front of the page, serving the revisions and build `on` holds at the time. */
+	const edgeOn = (on: { build: string; revisions: ServedRevisions }) => {
+		/** An answer to the call being made: `body` of the revision it is answered in, or the refusal. */
+		const answer = (body: (says: number) => Schema.Json, status = 200): Response => {
+			const named = new Headers(server.calls.at(-1)?.init?.headers).get(REVISION_HEADER);
+			const { served, says } = answeredRevision(named, on.revisions);
+			const headers = { [REVISION_HEADER]: writeRevision(says), [BUILD_HEADER]: on.build };
+
+			return served
+				? Response.json(body(says), { status, headers })
+				: Response.json({ code: RELOAD_CODE, message: "Reload it." }, { status: 409, headers });
+		};
+
+		const server = recording({
+			"GET /api/v1/whoami": () => answer(() => whoami),
+			"GET /api/v1/version": () => answer((says) => ({ revision: says, build: on.build })),
+			"POST /api/v1/events/tickets": () =>
+				answer(() => ({ ticket: "space.pass", expiresAt: "2026-11-01T10:01:00.000Z" }), 201),
+		});
+
+		return { on, fetch: server.fetch };
+	};
+
+	const following = (edge: ReturnType<typeof edgeOn>) => {
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			fetch: edge.fetch,
+			WebSocket: fakeSockets,
+		});
+
+		const heard: Array<Update> = [];
+		const stop = client.update.subscribe(() => heard.push(client.update.getSnapshot()));
+
+		return { client, heard, stop };
+	};
+
+	it("is offered a reload and not made to, by an edge a revision on that still serves the page's", async () => {
+		const edge = edgeOn({ build: BUILD, revisions: { oldest: REVISION, latest: REVISION } });
+		const { client, heard, stop } = following(edge);
+		await client.whoami();
+
+		Object.assign(edge.on, {
+			build: LATER,
+			revisions: { oldest: REVISION, latest: REVISION + 1 },
+		});
+
+		expect(await client.whoami()).toMatchObject(whoami);
+		await until(() => client.update.getSnapshot() === "available");
+		await client.recheck();
+		expect(heard).toEqual(["none", "available"]);
+		stop();
+	});
+
+	it("is told no more by the frame of a store on the later one, which only has it ask the edge", async () => {
+		FakeSocket.opened.length = 0;
+		const edge = edgeOn({ build: BUILD, revisions: { oldest: REVISION, latest: REVISION } });
+		const { client, heard, stop } = following(edge);
+		await client.whoami();
+		const reading = client.inbox.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 2);
+
+		Object.assign(edge.on, {
+			build: LATER,
+			revisions: { oldest: REVISION, latest: REVISION + 1 },
+		});
+
+		const [socket] = FakeSocket.opened;
+		socket?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		socket?.receive({ type: "version", revision: REVISION + 1, build: LATER });
+		await until(() => client.update.getSnapshot() === "available");
+		await new Promise((resolve) => {
+			setTimeout(resolve, 20);
+		});
+		expect(heard).toEqual(["none", "available"]);
+		stop();
+		reading();
+	});
+
+	it.each<[string, ServedRevisions]>([
+		["rolled back to one before the page's", { oldest: REVISION - 1, latest: REVISION - 1 }],
+		["that no longer serves the page's", { oldest: REVISION + 1, latest: REVISION + 1 }],
+	])("must reload, against one %s", async (_, revisions) => {
+		const { client, stop } = following(edgeOn({ build: BUILD, revisions }));
+		expect(await settled(client.whoami())).toMatchObject({ status: 409, code: RELOAD_CODE });
+		await until(() => client.update.getSnapshot() === "required");
 		stop();
 	});
 });

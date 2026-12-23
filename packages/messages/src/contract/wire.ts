@@ -30,7 +30,15 @@ export const FOR_HEADER = "Loopback-Messages-For";
 /**
  * The header every response over HTTP names the revision of Messages' contract the server writes in,
  * and every request of a client the revision it writes: Messages' own, apart from Loopback's
- * `Loopback-Revision`, as the two contracts' revisions move apart. A request naming another is
- * refused with 409 `reload` before anything runs (`RELOAD_CODE`). See docs/messages.md, "Versions".
+ * `Loopback-Revision`, as the two contracts' revisions move apart. A request naming one that isn't
+ * served, a later one or one before `OLDEST_SERVED`, is refused with 409 `reload` before anything runs
+ * (`RELOAD_CODE`). See docs/messages.md, "Versions".
  */
 export const REVISION_HEADER = "Loopback-Messages-Revision";
+
+/**
+ * The oldest revision of Messages' contract its edge still serves over HTTP. From this one on a
+ * revision only ever adds to the one before it, so a client built on an older package goes on being
+ * served. Revision 2 gave two of revision 1's fields another meaning (`upgrades.ts`), so 1 isn't.
+ */
+export const OLDEST_SERVED = 2;

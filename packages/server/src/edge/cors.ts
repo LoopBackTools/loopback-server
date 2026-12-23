@@ -2,6 +2,7 @@ import { BUILD_HEADER, REVISION_HEADER, SOCKET_LASTS_HEADER } from "@loopbacktoo
 import type { MiddlewareHandler } from "hono";
 import type { Deployment } from "./deployment.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
+import type { MountHeaders } from "./mount.ts";
 
 /** The methods the API answers: what a preflight allows. */
 const METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
@@ -38,7 +39,7 @@ export const API_CORS = corsHeaders(
  * A mount's paths': the headers the mount declares (`Mount.headers`), each sent and read, and none of
  * the inbox's, which its paths never name.
  */
-export const mountCors = (headers: Readonly<Record<string, string>>): CorsHeaders =>
+export const mountCors = (headers: MountHeaders): CorsHeaders =>
 	corsHeaders(Object.keys(headers), Object.keys(headers));
 
 /** How long a browser may keep a preflight's answer, in seconds. */

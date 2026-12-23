@@ -25,11 +25,11 @@ using OpenAPI;
  * `message`, `retryAfter`, the seconds until the same call may be made, or `null`, and `next`, the
  * move an agent makes on that code. A message says what happened, and only `next` what to do.
  *
- * Every response over HTTP names the revision of this contract the server writes, in
- * `Loopback-Messages-Revision`, as a number, as `1`. A client that names the revision it writes in
- * the same header on its requests learns when the server is newer than itself, and is refused with
- * `409` and the code `reload` when it names any other revision, as a client from newer code is after
- * a rollback. The header is Messages' own, apart from Loopback's `Loopback-Revision`, as the two
+ * Every response over HTTP names the revision of this contract it answers in, in
+ * `Loopback-Messages-Revision`, as a number, as `2`. A client names the revision it writes in the same
+ * header on its requests. The server answers it in that revision while it still serves it, as each
+ * revision only adds to the one before, and refuses any other with `409` and the code `reload`, as it
+ * does a client from newer code after a rollback. The header is Messages' own, apart from Loopback's `Loopback-Revision`, as the two
  * contracts' revisions move apart.
  */
 @versioned(Revisions)
@@ -820,7 +820,7 @@ enum ProblemCode {
 	notFound: "not_found",
 
 	/**
-	 * A request naming another revision of the contract than the server's, in
+	 * A request naming a revision of the contract the server doesn't serve, in
 	 * `Loopback-Messages-Revision`, as from a client on newer code after a rollback: reload onto the
 	 * server's.
 	 */

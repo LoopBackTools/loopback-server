@@ -122,7 +122,7 @@ You won't meet these through the tools:
 - `not_found`: an HTTP request to a path the Messages API doesn't have. Check the path against the Messages API, then make the request again.
 - `request.not_acceptable`: an HTTP request that accepts no type the route answers with. Accept the type the message names, then make the request again.
 - `live.upgrade_required`: a request to a board's live socket that isn't a WebSocket upgrade. Open the live socket as a WebSocket upgrade.
-- `reload`: an HTTP request naming another revision of Messages' contract than the server's, as from a client on newer code after a rollback. Reload the client onto the server's version, then make the request again.
+- `reload`: an HTTP request naming a revision of Messages' contract the server doesn't serve, as from a client on newer code after a rollback. Reload the client onto the server's version, then make the request again.
 
 ## Limits
 

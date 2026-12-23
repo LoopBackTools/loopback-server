@@ -57,14 +57,14 @@ const request = new Request("https://loopback.test/api/v1/snapshot");
 describe("a call's way to a workspace's core", () => {
 	it("hands the cores what the gate verified, for the workspace it verified", async () => {
 		const { callFor, asked } = recording();
-		await callFor(request, scope, ADMITTED).core("acme");
+		await callFor(request, scope, ADMITTED, REVISION).core("acme");
 		expect(asked).toEqual([["acme", ACCESS, "request-1"]]);
 	});
 
 	it("hands the cores no access for any other workspace, which no gate vouched for", async () => {
 		const { callFor, asked } = recording();
-		await callFor(request, scope, ADMITTED).core("elsewhere");
-		await callFor(request, scope, null).core("acme");
+		await callFor(request, scope, ADMITTED, REVISION).core("elsewhere");
+		await callFor(request, scope, null, REVISION).core("acme");
 		expect(asked).toEqual([
 			["elsewhere", null, "request-1"],
 			["acme", null, "request-1"],
@@ -77,7 +77,7 @@ describe("who a call tells the core is calling", () => {
 		const { callFor } = recording();
 
 		for (const freshUntil of [1_795_449_163_000, "never", "unbounded"] as const) {
-			expect(callFor(request, scope, { ...ADMITTED, freshUntil }).caller).toEqual({
+			expect(callFor(request, scope, { ...ADMITTED, freshUntil }, REVISION).caller).toEqual({
 				space: "default",
 				actor: { id: "owner" },
 				role: "owner",
@@ -89,7 +89,7 @@ describe("who a call tells the core is calling", () => {
 	it("is no one for an upload, whose sign-in is never recent", () => {
 		const { callFor } = recording();
 
-		expect(callFor(request, scope, null).caller).toEqual({
+		expect(callFor(request, scope, null, REVISION).caller).toEqual({
 			space: "",
 			actor: { id: "anonymous" },
 			role: "member",
@@ -115,13 +115,13 @@ describe("a call for a caller whose credential has run out", () => {
 		const { callFor } = recording();
 		const over = { ...ADMITTED, expiresAt: Date.now() };
 
-		expect(() => callFor(request, scope, over)).toThrow(RUN_OUT);
-		expect(callFor(request, scope, null).access).toBeNull();
+		expect(() => callFor(request, scope, over, REVISION)).toThrow(RUN_OUT);
+		expect(callFor(request, scope, null, REVISION).access).toBeNull();
 	});
 
 	it("is refused everything it acts through, from the moment it runs out", async () => {
 		const { callFor } = recording();
-		const call = callFor(request, scope, { ...ADMITTED, expiresAt: Date.now() + 200 });
+		const call = callFor(request, scope, { ...ADMITTED, expiresAt: Date.now() + 200 }, REVISION);
 		const core = await call.core("acme");
 		expect(await core.revision()).toBe(REVISION);
 

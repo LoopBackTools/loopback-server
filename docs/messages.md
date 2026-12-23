@@ -667,18 +667,17 @@ this section says which is Messages'.
   `server.not_configured`. A live socket's upgrade answers its failures as responses: 503
   `core.retry_later` for a store that didn't answer, 500 `server.not_configured` and 500
   `server.defect`.
-- **HTTP.** Every answer on the mount's paths names the revision of Messages' contract its code
-  writes, in `Loopback-Messages-Revision`, a refusal's included, but a socket's 101: the mount
-  declares the header with its value (`Mount.headers`), and the edge names it on every answer to the
-  mount's paths, its own 401, 404, 500 and 503 among them, and lets the inbox's origin send and read
-  it across origins. A request naming any other is refused `409 reload` before anything runs, as
-  Loopback's routes refuse one naming another of Loopback's revisions; one naming none is served.
-  Messages keeps refusing an HTTP request at another revision, where the inbox's rule lets a later
-  server upgrade an older body: its HTTP clients are the SDK and the view, which reload onto the
-  server's own version, and agents reach Messages over MCP, whose requests the board upgrades.
-  The client names its own revision on every request, the live socket's included, and its `update`
-  (`onUpdate` on the promise client) turns `required` once the server names a later revision, or
-  refuses it `reload`.
+- **HTTP.** Every answer on the mount's paths names, in `Loopback-Messages-Revision`, the revision it
+  answers in, a refusal's included, but a socket's 101: the one the request named, from `OLDEST_SERVED` (2)
+  to the latest, and the latest otherwise. The mount declares the header with that range
+  (`Mount.headers`), and the edge names it on every answer to the mount's paths, its own 401, 404, 500 and
+  503 among them, and lets the inbox's origin send and read it across origins. A request naming a revision
+  outside the range is refused `409 reload` before anything runs, as Loopback's routes refuse one; one
+  naming none is served. An older body needs no upgrade, as a revision only adds to those still served
+  ([versioned messages](versioned-messages.md), "Serving older revisions"). The client names its own
+  revision on every request, the live socket's included, and its `update` (`onUpdate` on the promise
+  client) turns `required` once the server refuses it `reload`, or names a later revision, as a server
+  from before this does.
 - **Stored rows.** Every entry names a revision no newer than its writer's: the oldest whose reader
   reads it without misreading, stamped as it is written, by its kind (`stampOf`,
   `src/core/board/entries.ts`). An `unfollowed` entry is stamped 2, as 0.9.1 doesn't know the kind;

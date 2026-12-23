@@ -1,6 +1,8 @@
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, REVISION_HEADER, writeRevision } from "@loopbacktools/contract";
+import type { ServedRevisions } from "@loopbacktools/contract";
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { SKILLS_EXTENSION_ID } from "@modelcontextprotocol/server/ext/skills";
+import { Predicate } from "effect";
 import type { Wait } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
 import { TOOL_NAMES } from "./generated/mcp.gen.ts";
@@ -9,6 +11,14 @@ import type { TasksExtension, TaskStore } from "./generated/mcp-runtime.gen.ts";
 import type { Looking } from "./looking.ts";
 import type { Access, Admitted, EdgeEnv, RequestScope } from "./ports.ts";
 import { NotConfigured } from "./problems.ts";
+
+/**
+ * The headers a mount's paths speak, each by its name: with the one value every answer names, or with
+ * the revisions of the mount's own contract that its code serves, where the header names one. Every
+ * answer then names the revision the request named, where it is one of them, and the latest where it
+ * isn't, or named none (`answeredRevision`), as the inbox's paths do for the inbox's contract.
+ */
+export type MountHeaders = Readonly<Record<string, string | ServedRevisions>>;
 
 /**
  * A unit a deployment serves behind the edge, which the edge names nowhere: paths of its own, which
@@ -31,15 +41,15 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	 */
 	readonly paths: ReadonlyArray<string>;
 	/**
-	 * The headers its paths speak beyond the edge's own, each by its name, with the value every answer
-	 * to its paths names: as Messages' `Loopback-Messages-Revision`, the revision of the contract its
-	 * code writes, which a client sends back on each request. A browser client on the inbox's origin
+	 * The headers its paths speak beyond the edge's own (`MountHeaders`): as Messages'
+	 * `Loopback-Messages-Revision`, with the revisions of its contract that its code serves, one of
+	 * which a client names on each request. A browser client on the inbox's origin
 	 * may send each to its paths, and read each from their answers (the edge's CORS); and the edge
 	 * names each, with its value, on every answer to its paths but a socket's 101, its own refusals
 	 * among them. Each is a header's name, none HTTP reads to frame or route an answer, the edge uses
 	 * itself or another mount declares, with a value a header carries (`mountHeaders`).
 	 */
-	readonly headers: Readonly<Record<string, string>>;
+	readonly headers: MountHeaders;
 	/**
 	 * Its skill files, each one's text by its path, as `skills/` holds the inbox's: `<skill>/SKILL.md`
 	 * and any file beside it. Each skill's folder is the mount's own: none of the inbox's, nor another
@@ -353,7 +363,7 @@ const FIELD_VALUE = /^[!-~](?:[ \t!-~]*[!-~])?$/;
  */
 export const mountHeaders = <E extends EdgeEnv>(
 	mounts: ReadonlyArray<Mount<E>>,
-): ReadonlyMap<string, Readonly<Record<string, string>>> => {
+): ReadonlyMap<string, MountHeaders> => {
 	const declared = new Map<string, string>();
 
 	for (const { name, headers } of mounts) {
@@ -366,7 +376,7 @@ export const mountHeaders = <E extends EdgeEnv>(
 				);
 			}
 
-			if (!FIELD_VALUE.test(value)) {
+			if (!FIELD_VALUE.test(Predicate.isString(value) ? value : writeRevision(value.latest))) {
 				throw new NotConfigured(
 					`The mount "${name}" declares the header ${header} with a value no header carries: visible ASCII, with spaces only between its characters.`,
 				);

@@ -1,3 +1,6 @@
+import { OLDEST_SERVED } from "@loopbacktools/contract";
+import type { ServedRevisions } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { withoutStrayBody } from "../body.ts";
 import { deploymentFrom } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
@@ -44,6 +47,9 @@ class Edge<E> implements EdgeWorker<E> {
 	}
 }
 
+/** The revisions of the inbox's contract an edge serves: every one from the oldest it still does. */
+const SERVED: ServedRevisions = { oldest: OLDEST_SERVED, latest: REVISION };
+
 /**
  * The edge a deployment exports as its Worker: the contract's routes in front of each workspace's
  * core, behind the deployment's gate, and each of its mounts' paths behind the same gate, with each
@@ -55,6 +61,17 @@ class Edge<E> implements EdgeWorker<E> {
  * the caller.
  */
 export const createEdge = <E extends EdgeEnv>(
+	ports: EdgePorts<E>,
+	mounts: ReadonlyArray<Mount<E>> = [],
+): EdgeWorker<E> => edgeServing(SERVED, ports, mounts);
+
+/**
+ * `createEdge`'s edge, serving `revisions` of the inbox's contract. The edge a deployment makes serves
+ * those its code does; a test makes one whose latest is later than a client's, as every edge's is to an
+ * app installed before it.
+ */
+export const edgeServing = <E extends EdgeEnv>(
+	revisions: ServedRevisions,
 	ports: EdgePorts<E>,
 	mounts: ReadonlyArray<Mount<E>> = [],
 ): EdgeWorker<E> => {
@@ -78,6 +95,7 @@ export const createEdge = <E extends EdgeEnv>(
 		},
 		paths.mountAt,
 		headers,
+		revisions,
 	);
 
 	return new Edge(

@@ -21,23 +21,10 @@ import { Predicate } from "effect";
 import type { Schema } from "effect";
 import type { Definitions } from "effect/JsonSchema";
 import { SPEC_VOCABULARIES } from "../src/contract/generated/vocabularies.gen.ts";
+import { GROWABLE } from "./growable.ts";
 
 /** The name of the synthetic schema that makes the generator emit every other one. */
 const ROOT = "LoopbackMessagesRoot";
-
-/** The unions a release can grow, by name. */
-interface Growable {
-	readonly [union: string]: { readonly member: string; readonly type: string };
-}
-
-/**
- * Each union a release can grow: the member that reads what it can't, and that member's type. Each
- * must match exactly once, so a union renamed in the spec fails loudly.
- */
-const GROWABLE: Growable = {
-	Entry: { member: "unknownEntry", type: "UnknownEntry" },
-	LiveFrame: { member: "unknownFrame", type: "UnknownFrame" },
-};
 
 /** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
 const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);

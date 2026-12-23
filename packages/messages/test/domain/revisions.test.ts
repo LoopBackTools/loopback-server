@@ -1,10 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Predicate } from "effect";
-import type { Schema } from "effect";
-import { describe, expect, it } from "vitest";
+import { Predicate, Schema } from "effect";
+import { beforeAll, describe, expect, it } from "vitest";
+import { breaksIn } from "../../../../tools/revisions/only-adds.ts";
+import type { Reading } from "../../../../tools/revisions/only-adds.ts";
+import { messagesOf, misread } from "../../../../tools/revisions/older-readers.ts";
+import type { Reader } from "../../../../tools/revisions/older-readers.ts";
+import type { Written } from "../../../../tools/revisions/full.ts";
+import { GROWABLE } from "../../scripts/growable.ts";
 import { openRevision } from "../../scripts/open-revision.ts";
-import { SPEC_VOCABULARIES } from "../../src/contract/index.ts";
+import { OLDEST_SERVED, SPEC_VOCABULARIES } from "../../src/contract/index.ts";
 
 /**
  * Messages' contract can't change shape without a new revision, once a revision is released. Every
@@ -122,3 +127,144 @@ describe("the contract's revisions", () => {
 		);
 	});
 });
+
+/** Who reads what no route of the document carries, and what no message is made of. */
+const READING: Reading = {
+	// What the live socket sends.
+	answers: ["LiveFrame"],
+	growing: Object.keys(GROWABLE),
+	// Bases the spec spreads into its entries, and its own list of revisions.
+	unsent: ["EntryCommon", "ClaimCommon", "Revisions"],
+};
+
+/** The latest revision, as the spec emits it. */
+const latest = () => read(`openapi/openapi.${emitted.at(-1)}.json`);
+
+/** A schema of a document, open to change. */
+interface Changing {
+	required: Array<string>;
+	properties: Record<string, Schema.Json>;
+	oneOf: Array<Schema.Json>;
+	anyOf: Array<Schema.Json>;
+}
+
+/** The latest revision with `change` made to its schemas, as a later one could be written. */
+const later = (change: (schemas: Record<string, Changing>) => void): Schema.JsonObject => {
+	// SAFETY: a copy of its own to change, of an OpenAPI document, which keeps its schemas there.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- opened to change: the document is read-only JSON, whose schemas no type names
+	const document = structuredClone(latest()) as Schema.JsonObject & {
+		components: { schemas: Record<string, Changing> };
+	};
+
+	change(document.components.schemas);
+
+	return document;
+};
+
+describe("a later revision", () => {
+	it.each(frozen.filter((revision) => numberOf(revision) >= OLDEST_SERVED))(
+		"only adds to revision %s, which is still served",
+		(revision) => {
+			expect(breaksIn(read(`revisions/${revision}.json`), latest(), READING)).toEqual([]);
+		},
+	);
+
+	it("is held to the oldest one served, which is frozen", () => {
+		expect(frozen).toContain(`r${OLDEST_SERVED}`);
+	});
+
+	it("may gain a kind of entry, and a code a refusal names", () => {
+		const grown = later((schemas) => {
+			const { PostEntry, Entry, ProblemCode } = schemas;
+
+			if (PostEntry === undefined) {
+				throw new Error("The contract has no such entry.");
+			}
+
+			schemas["PinnedEntry"] = PostEntry;
+			Entry?.anyOf.push({ $ref: "#/components/schemas/PinnedEntry" });
+			ProblemCode?.oneOf.push({ const: "post.pinned" });
+		});
+
+		expect(breaksIn(latest(), grown, READING)).toEqual([]);
+	});
+
+	it.each<[string, (schemas: Record<string, Changing>) => void, string]>([
+		[
+			"an entry without its text",
+			({ PostEntry }) => delete PostEntry?.properties["text"],
+			"(PostEntry).text is gone",
+		],
+		[
+			"an entry whose place is written another way",
+			({ PostEntry }) => {
+				(PostEntry?.properties ?? {})["seq"] = { type: "string" };
+			},
+			"(PostEntry).seq is never integer any more",
+		],
+		[
+			"a release that needs a new field",
+			({ ReleaseInput }) => {
+				(ReleaseInput?.properties ?? {})["mood"] = { type: "string" };
+				ReleaseInput?.required.push("mood");
+			},
+			".mood is a new field a request must have",
+		],
+	])("is refused with %s", (_, change, what) => {
+		expect(breaksIn(latest(), later(change), READING)).toEqual(
+			expect.arrayContaining([expect.stringContaining(what)]),
+		);
+	});
+});
+
+/** A text for each pattern the document has: a board's name and an agent's. */
+const WRITTEN: Written = { "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$": "n".repeat(64) };
+
+const asJson = Schema.decodeUnknownSync(Schema.Json);
+
+/** A revision as its clients, or its server, read by it. */
+const readerOf = async (revision: string, document: Schema.JsonObject): Promise<Reader> => {
+	const generated: Readonly<Record<string, Schema.Codec<Schema.Json>>> = await import(
+		`../../src/contract/generated/schemas.${revision}.gen.ts`
+	);
+
+	const readers = Object.fromEntries(
+		Object.entries(generated).map(([name, schema]) => [
+			name,
+			(message: Schema.Json) => asJson(Schema.decodeUnknownSync(schema)(message)),
+		]),
+	);
+
+	return { document, readers };
+};
+
+describe.each(frozen.filter((revision) => numberOf(revision) >= OLDEST_SERVED))(
+	"a client on revision %s, which is still served",
+	(revision) => {
+		const own = read(`revisions/${revision}.json`);
+		const heard = messagesOf(own, "answers", READING);
+		let client: Reader = { document: own, readers: {} };
+
+		beforeAll(async () => {
+			client = await readerOf(revision, own);
+		});
+
+		it("reads every message the latest can write, with nothing unknown that it knows", () => {
+			expect(heard.length).toBeGreaterThan(5);
+			expect(misread(latest(), heard, client, WRITTEN)).toEqual([]);
+		});
+
+		it("sends no request the latest doesn't take", async () => {
+			const sent = messagesOf(own, "requests", READING);
+			expect(sent.length).toBeGreaterThan(3);
+
+			const server = await readerOf(emitted.at(-1) ?? "", latest());
+			expect(misread(own, sent, server, WRITTEN)).toEqual([]);
+		});
+
+		it("misreads an entry that has lost what it reads, so no later revision may write one", () => {
+			const lost = later(({ PostEntry }) => delete PostEntry?.properties["author"]);
+			expect(misread(lost, ["LiveFrame"], client, WRITTEN)).not.toEqual([]);
+		});
+	},
+);

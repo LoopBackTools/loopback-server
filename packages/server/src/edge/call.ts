@@ -38,6 +38,11 @@ export interface EdgeCall {
 	/** When the credential that let the caller in runs out, in ms since the epoch: a wait ends before. */
 	readonly expiresAt: number;
 	readonly requestId: string;
+	/**
+	 * The revision of the contract the caller is answered in, as every answer to the request names it
+	 * (`answeredRevision`): the caller's own where the edge serves it. What `GET /version` answers.
+	 */
+	readonly revision: number;
 	readonly inbox: Looking<Inbox>;
 	/**
 	 * Who the deployment's groups can hold and its threads be shared with, in the workspace an
