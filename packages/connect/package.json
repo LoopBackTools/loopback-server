@@ -1,6 +1,6 @@
 {
 	"name": "@loopbacktools/connect",
-	"version": "0.13.0",
+	"version": "0.14.0",
 	"description": "Loopback Connect: how a person's devices find their Macs, pair with them and are removed, through a service that can never let anyone in.",
 	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/connect#readme",
 	"license": "MIT",

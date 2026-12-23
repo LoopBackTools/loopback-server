@@ -1,9 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.0] - 2026-12-23
 
-Loopback's contract is unchanged, at revision 6, and Messages' at revision 2. A deployment has nothing to set.
-One breaking change to what a deployment compiles against, for one with a mount of its own that names
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.13.0 has nothing to set, and its edge serves cores on 0.13.0 as they
+are. One breaking change to what a deployment compiles against, for one with a mount of its own that names
 revisions: `MountHeaders`, below.
 
 - **A server goes on answering the revisions before its latest.** It answered only a client that named its own
