@@ -190,6 +190,8 @@ Serving an older revision costs nothing while each only adds, so no date is set 
 1. something to remove that can't be left in place;
 2. twelve months since an update was released that names a later revision, in each app that named it;
 3. no request naming it for 90 days on the deployments we run, which count them from the request's header.
+   A store that keeps those counts for longer than 90 days has to be there before the days begin, and is
+   agreed on its own: a log that forgets sooner would show nobody where somebody was.
 
 They hold back only a removal: an addition ships at once. A client that still names a retired revision is
 refused with 409 `reload`, which an app shows as an update being required. The changelog says which revision
