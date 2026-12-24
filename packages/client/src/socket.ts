@@ -12,6 +12,10 @@ const BACKOFF: Schedule.Schedule<unknown, SocketClosed | ApiError> = Schedule.mi
 	Schedule.spaced("10 seconds"),
 ]).pipe(Schedule.jittered);
 
+/** Whether a failure is a credential refused as stale (401), where a fresh one may do. */
+const isStale = (failure: SocketClosed | ApiError) =>
+	Predicate.isTagged(failure, "ApiError") && failure.status === 401;
+
 /**
  * Whether a socket's failure may pass, and so is worth a reconnect: a socket that closed, a
  * request that never reached Loopback or its token's service (status 0), a credential refused as
@@ -20,18 +24,25 @@ const BACKOFF: Schedule.Schedule<unknown, SocketClosed | ApiError> = Schedule.mi
  * the workspace, would be answered the same however long the client waited, and reconnecting to
  * hear it again only spends the address's rate limit.
  */
-export const passes = (failure: SocketClosed | ApiError) =>
+const passes = (failure: SocketClosed | ApiError) =>
 	!Predicate.isTagged(failure, "ApiError") ||
 	failure.status < 400 ||
 	failure.status >= 500 ||
-	failure.status === 401 ||
+	isStale(failure) ||
 	failure.status === 408 ||
 	failure.status === 429;
 
 /**
+ * How many credentials in a row may be refused as stale before the last refusal is taken to be for
+ * good: a sign-in that is over, or a token taken back, has no fresh one to give, and would
+ * otherwise be asked for one every ten seconds without end. By the backoff that is a quarter of a
+ * minute, time enough for a clock a little out, or for keys that changed a moment ago.
+ */
+const STALE_AT_MOST = 6;
+
+/**
  * A socket's reconnects, a feed's or a room's: the backoff, but never sooner than a refused
- * ticket's `retryAfter`, the wait Loopback asked for, as while its core is on its way, and only
- * for a failure that passes. A refusal that doesn't ends them.
+ * ticket's `retryAfter`, the wait Loopback asked for, as while its core is on its way.
  */
 const RECONNECT = Schedule.modifyDelay(BACKOFF, ({ input, duration }) =>
 	Effect.succeed(
@@ -39,18 +50,29 @@ const RECONNECT = Schedule.modifyDelay(BACKOFF, ({ input, duration }) =>
 			? Duration.max(duration, Duration.millis(input.retryAfter))
 			: duration,
 	),
-).pipe(Schedule.while(({ input }) => passes(input)));
+);
 
 /**
  * A socket's frames, a feed's or a room's, reconnecting for as long as the stream runs and each
- * failure passes (RECONNECT). It fails with the first refusal that doesn't, at once: a closed
- * socket always passes, so it never fails with one.
+ * failure passes (`passes`), a credential refused as stale only so many times in a row
+ * (`STALE_AT_MOST`). It fails with the first refusal that doesn't, at once: a closed socket always
+ * passes, so it never fails with one.
  */
 export const reconnecting = <A>(socket: Stream.Stream<A, SocketClosed | ApiError>) =>
-	socket.pipe(
-		Stream.retry(RECONNECT),
-		Stream.catchTag("SocketClosed", () => Stream.empty),
-	);
+	Stream.suspend(() => {
+		let stale = 0;
+
+		const again = Schedule.while(RECONNECT, ({ input }) => {
+			stale = isStale(input) ? stale + 1 : 0;
+
+			return passes(input) && stale < STALE_AT_MOST;
+		});
+
+		return socket.pipe(
+			Stream.retry(again),
+			Stream.catchTag("SocketClosed", () => Stream.empty),
+		);
+	});
 
 /** A socket that is open, or opening. */
 export interface OpenSocket {

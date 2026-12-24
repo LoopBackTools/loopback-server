@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ApiError, make } from "../src/index.ts";
+import type { InboxState } from "../src/index.ts";
 import { recording } from "./fakes.ts";
 import type { SocketClass } from "./fakes.ts";
 
@@ -233,6 +234,77 @@ describe("the client, when things go wrong", () => {
 			const failure = Exit.isFailure(exit) && Cause.squash(exit.cause);
 			expect(failure).toBeInstanceOf(ApiError);
 			expect(failure).toMatchObject({ status: 403, code: "token" });
+		}),
+	);
+
+	it.effect("stops following the feeds once six tokens in a row are refused as stale, as 401", () =>
+		Effect.gen(function* () {
+			const followed = yield* followingRefused(401, refusing());
+			// Five refusals on each feed, half a second, one, two and four apart: a fresh one may yet do.
+			yield* advance(6000);
+			expect(followed.following.pollUnsafe()).toBeUndefined();
+			// The sixth comes eight seconds after the fifth, give or take the jitter.
+			yield* advance(14_000);
+			expect(followed.asked()).toBeLessThanOrEqual(12);
+			const exit = followed.following.pollUnsafe();
+			const failure = exit !== undefined && Exit.isFailure(exit) && Cause.squash(exit.cause);
+			expect(failure).toMatchObject({ status: 401, code: "token" });
+			const askedByThen = followed.asked();
+			yield* advance(20_000);
+			expect(followed.asked()).toBe(askedByThen);
+		}),
+	);
+
+	it.effect("counts the credentials refused as stale afresh after anything else goes wrong", () =>
+		Effect.gen(function* () {
+			const asked = { own: 0, workspace: 0 };
+
+			const client = make({
+				baseUrl: "https://loopback.test",
+				token: "t",
+				// Each feed's every fifth ticket is refused by a fault of the server's, and the rest as stale.
+				fetch: async (input) => {
+					const { searchParams } = new URL(new Request(input).url);
+					const feed = searchParams.get("feed") === "own" ? "own" : "workspace";
+					asked[feed] += 1;
+
+					return Response.json({}, { status: asked[feed] % 5 === 0 ? 503 : 401 });
+				},
+				WebSocket: refusing().WebSocket,
+			});
+
+			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
+			yield* advanceThrough(90_000);
+			expect(asked.own).toBeGreaterThan(10);
+			expect(asked.workspace).toBeGreaterThan(10);
+			expect(following.pollUnsafe()).toBeUndefined();
+			yield* Fiber.interrupt(following);
+		}),
+	);
+
+	it.effect("says the inbox has stopped, and why, before it fails with a refusal for good", () =>
+		Effect.gen(function* () {
+			const client = make({
+				baseUrl: "https://loopback.test",
+				token: () => Promise.reject(new TokenRefused(403, "You're not in this workspace.")),
+				fetch: ticketing,
+				WebSocket: refusing().WebSocket,
+			});
+
+			const states: Array<InboxState> = [];
+
+			const following = yield* Effect.forkChild(
+				Stream.runForEach(client.inbox, (state) => Effect.sync(() => states.push(state))),
+			);
+
+			yield* advance(500);
+			const exit = yield* Fiber.await(following);
+			expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ status: 403 });
+			expect(states.at(-1)?.status).toBe("stopped");
+			expect(states.at(-1)?.refusal).toMatchObject({
+				status: 403,
+				message: "You're not in this workspace.",
+			});
 		}),
 	);
 

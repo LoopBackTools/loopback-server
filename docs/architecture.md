@@ -360,7 +360,9 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask, by `askKey`, shows once,
   the copy with the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open
   and `recent` once closed. The inbox is `live` once both feeds are, and `reconnecting` while either
-  is. Each list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded
+  is. It is `stopped`, with the `refusal`, once either feed met one no wait would change
+  (`reconnecting`, `socket.ts`): any 4xx but 408 and 429, and a 401 only as the sixth in a row, since
+  each reconnect asks for a fresh credential. It then keeps what it held. Each list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded
   past, and from the last page `more(list)` loaded once there is one. A page that comes back short
   with more to come stopped short on the server, so `more(list)` asks on until a page's worth has
   come. Each list stops there (`reaches`, in the contract), as `mergeNewest` does on the server: an

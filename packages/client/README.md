@@ -247,8 +247,8 @@ function Inbox() {
 }
 ```
 
-`InboxState` holds `status` (`connecting`, `live` once both feeds are, or `reconnecting` while
-either is), `open` (newest first), `recent` (most recently closed first, but for those the person
+`InboxState` holds `status` (`connecting`, `live` once both feeds are, `reconnecting` while either
+is, or `stopped`, below), `open` (newest first), `recent` (most recently closed first, but for those the person
 archived), `more`, where each list carries on, and `heard`, the asks past where each stops. A
 snoozed ask stays in `open` with its `snoozedUntil`, for the page to hide until then. An ask
 someone stops sharing with the person leaves it, from the pages `more` loaded too, as the server
@@ -256,6 +256,10 @@ says (`ask.removed`).
 The inbox stays `live` as the credential its sockets were opened with runs out: the client asks
 `token` for a fresh one and has the next sockets open before then, so give `token` as a function
 that answers a renewed token once the one it gave has less than half a minute left.
+It is `stopped` once a refusal no wait would change has ended its reconnects, `refusal` the
+`ApiError`: a 403 for a person no longer in the workspace, say, or a 401 once six credentials in a row
+were refused, as when a sign-in is over. It holds what it last heard, and hears nothing more until it
+is followed again, so say so on the page, with a way to try again or to sign in.
 `loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the inbox, and
 does nothing for a list with no more. A page the server stopped short, past many asks the person
 archived, can hold few asks or none and still carry on, so `more` asks on until fifty have come or
@@ -312,7 +316,7 @@ Every id it has held is the page's own. As it moves, the room stays `open`, and 
 who is in the room, as the latest `admitted` or `peers` frame said. `room.state()` is `connecting`,
 `open` while the room has it, or `ended`: `closed` by `room.close()`, `finished` once the thread has
 closed, or `refused` with the `ApiError` a pass was refused with that no wait would change, as once
-the thread is no longer shared with the person. `room.onState(fn)` hears each move. It reconnects as
+the thread is no longer shared with the person, or the sixth 401 in a row. `room.onState(fn)` hears each move. It reconnects as
 the inbox's sockets do, with a fresh pass each time, and says `hello` again. A frame sent while it
 is away is dropped, never kept: an edit the room never heard is the page's to send again.
 

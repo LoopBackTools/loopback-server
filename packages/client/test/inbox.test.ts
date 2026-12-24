@@ -2,6 +2,7 @@ import { askPosition, cursorOf, isNewer, positionOf } from "@loopbacktools/contr
 import type { Ask, QuestionAsk, Snapshot } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import {
+	ApiError,
 	applyEvent,
 	askKey,
 	createLoopbackClient,
@@ -164,6 +165,29 @@ describe("the inbox", () => {
 		expect(applyEvent(live, { type: "disconnected" }).status).toBe("reconnecting");
 		expect(applyEvent(initialInbox, { type: "disconnected" }).status).toBe("connecting");
 	});
+
+	it("says it has stopped, and by which refusal, keeping what it held", () => {
+		const refusal = new ApiError({ status: 403, code: "not_a_member", message: "Not yours." });
+
+		const live = applyEvent(initialInbox, {
+			type: "snapshot",
+			snapshot: { open: [ask("a", "2026-01-01T00:00:00.000Z")], recent: [] },
+		});
+
+		const stopped = applyEvent(live, { type: "stopped", refusal });
+		expect(stopped).toEqual({ ...live, status: "stopped", refusal });
+		// One that never had its lists has stopped as well: nothing is on its way.
+		expect(applyEvent(initialInbox, { type: "stopped", refusal }).status).toBe("stopped");
+
+		// Followed again, it is live from the next snapshot, with no refusal left.
+		const again = applyEvent(stopped, {
+			type: "snapshot",
+			snapshot: { open: [], recent: [] },
+		});
+
+		expect(again.status).toBe("live");
+		expect(again.refusal).toBeUndefined();
+	});
 });
 
 /** A moment `ms` milliseconds into the epoch, as an ask's times are written. */
@@ -209,6 +233,24 @@ describe("an inbox's two feeds", () => {
 		expect(mergeInboxes(dropped, workspace, {}).status).toBe("reconnecting");
 		const back = applyEvent(dropped, { type: "snapshot", snapshot: { open: [], recent: [] } });
 		expect(mergeInboxes(back, workspace, {}).status).toBe("live");
+	});
+
+	it("has stopped once either feed has, with that feed's refusal", () => {
+		const refusal = new ApiError({ status: 403, code: "not_a_member", message: "Not yours." });
+		const own = feedOf({ open: [asked("a", 3, 9)], recent: [] });
+		const stopped = applyEvent(initialInbox, { type: "stopped", refusal });
+		const dropped = applyEvent(own, { type: "disconnected" });
+
+		for (const merged of [
+			mergeInboxes(own, stopped, {}),
+			mergeInboxes(stopped, own, {}),
+			mergeInboxes(dropped, stopped, {}),
+		]) {
+			expect(merged).toMatchObject({ status: "stopped", refusal });
+			expect(ids(merged.open)).toEqual(["a"]);
+		}
+
+		expect(mergeInboxes(own, own, {})).not.toHaveProperty("refusal");
 	});
 
 	it("pages on from the newer of the feeds' cursors", () => {

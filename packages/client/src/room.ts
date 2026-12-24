@@ -1,10 +1,10 @@
 import { decodeServerFrame } from "@loopbacktools/contract/room";
 import type { ClientFrame, Hello, Peer, ServerFrame, SourceAt } from "@loopbacktools/contract/room";
 import type { AskRef } from "@loopbacktools/contract";
-import { Effect, Fiber, Predicate, Queue, Result, Stream } from "effect";
+import { Effect, Fiber, Queue, Stream } from "effect";
 import type { Scope } from "effect";
 import type { ApiError } from "./errors.ts";
-import { followed, passes, reconnecting, SocketClosed } from "./socket.ts";
+import { followed, reconnecting, SocketClosed } from "./socket.ts";
 import type { OpenSocket } from "./socket.ts";
 
 /** What a room asks of the caller's documents each time it connects. */
@@ -23,7 +23,7 @@ export interface RoomOptions {
  * `closed` by the caller, `finished` once the room closed it as its thread closed, or `refused`
  * with the `ApiError` a ticket was refused with that no wait would change: a 404 once the person
  * may no longer see the thread, a 409 for a thread closed, a 403 for a credential that isn't the
- * person's.
+ * person's, or a 401 once no fresh credential will do.
  */
 export type RoomState =
 	| { readonly status: "connecting" }
@@ -208,8 +208,8 @@ export const roomOver =
 		 * in use ends, and taken into use as the room admits it (`followed`), so the connection stays
 		 * `open` and its `hello` says what the caller holds then, as after a reconnect. It emits once
 		 * each time the room admits it, so the backoff starts over (`Stream.retry`), and ends when the
-		 * room closes it with 1000, its thread having closed, or when a ticket is refused as no wait
-		 * would change. Any other close, or a refusal a wait may change, fails it, and it reconnects.
+		 * room closes it with 1000, its thread having closed. Any other close, or a refused ticket,
+		 * fails it, and it reconnects while that may pass (`reconnecting`).
 		 */
 		const joining = Stream.callback<void, SocketClosed | ApiError>(
 			Effect.fnUntraced(function* (queue) {
@@ -230,27 +230,9 @@ export const roomOver =
 							admitted = undefined;
 						}),
 					),
-					Effect.result,
 				);
 
-				if (Result.isFailure(closed)) {
-					const { failure } = closed;
-
-					// A refusal no wait would change (`passes`), as 403 for a credential that isn't the
-					// person's, 404 for a thread they may no longer see, or 409 for one that has closed,
-					// ends the room; anything else is reconnected, as the socket's own reconnects are.
-					if (!Predicate.isTagged(failure, "ApiError") || passes(failure)) {
-						// Retried, and never sooner than the refusal's `retryAfter` (RECONNECT).
-						return yield* Effect.fail(failure);
-					}
-
-					become({ status: "ended", reason: "refused", error: failure });
-					Queue.endUnsafe(queue);
-
-					return;
-				}
-
-				if (closed.success === NORMAL_CLOSURE) {
+				if (closed === NORMAL_CLOSURE) {
 					become({ status: "ended", reason: "finished" });
 					Queue.endUnsafe(queue);
 
@@ -263,7 +245,15 @@ export const roomOver =
 			}),
 		);
 
-		const running = Effect.runFork(Stream.runDrain(reconnecting(joining)));
+		// A refusal no wait would change, as 403 for a credential that isn't the person's, 404 for a
+		// thread they may no longer see, or 409 for one that has closed, ends the room.
+		const running = Effect.runFork(
+			Stream.runDrain(reconnecting(joining)).pipe(
+				Effect.catchTag("ApiError", (error) =>
+					Effect.sync(() => become({ status: "ended", reason: "refused", error })),
+				),
+			),
+		);
 
 		return {
 			client: () => admitted?.client,

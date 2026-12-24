@@ -1,6 +1,6 @@
 import { decodeClientFrame } from "@loopbacktools/contract/room";
 import type { Peer, PointerOut, ServerFrame, SourceAt } from "@loopbacktools/contract/room";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ApiError, make } from "../src/index.ts";
 import type { RoomConnection } from "../src/index.ts";
 import { FakeSocket, fakeSockets, recording, ticketing } from "./fakes.ts";
@@ -290,6 +290,27 @@ describe("a thread's room", () => {
 		},
 		10_000,
 	);
+
+	it("ends once six passes in a row are refused with 401, as no fresh credential will do", async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => void vi.useRealTimers());
+		FakeSocket.opened.length = 0;
+
+		const { asked, fetch } = roomServer(
+			Array.from({ length: 20 }, () => refusal(401, "auth.unauthorized")),
+		);
+
+		const room = join(fetch);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(room.state()).toEqual({ status: "connecting" });
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(room.state()).toMatchObject({
+			status: "ended",
+			reason: "refused",
+			error: { status: 401, code: "auth.unauthorized" },
+		});
+		expect(asked).toHaveLength(6);
+	});
 
 	it("reconnects with a fresh pass when the room closes with 1001, as it goes away", async () => {
 		FakeSocket.opened.length = 0;

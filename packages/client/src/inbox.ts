@@ -8,15 +8,20 @@ import type {
 	UnknownEvent,
 	VersionEvent,
 } from "@loopbacktools/contract/schema";
+import type { ApiError } from "./errors.ts";
 
 /** The inbox as a frontend renders it, kept current from the event socket. */
 export interface InboxState {
 	/**
 	 * `connecting` until the first snapshot arrives, `live` while the socket is up, and
-	 * `reconnecting` after it drops, until the next snapshot replaces everything. An inbox following
-	 * both feeds is `live` once both are, and `reconnecting` while either is.
+	 * `reconnecting` after it drops, until the next snapshot replaces everything. `stopped` once a
+	 * refusal no wait would change ended its reconnects (`refusal`): it holds what it last heard, and
+	 * hears nothing more until it is followed again. An inbox following both feeds is `live` once
+	 * both are, `reconnecting` while either is, and `stopped` once either has.
 	 */
-	readonly status: "connecting" | "live" | "reconnecting";
+	readonly status: "connecting" | "live" | "reconnecting" | "stopped";
+	/** Why it has stopped, once it has. */
+	readonly refusal?: ApiError;
 	/**
 	 * Open asks, newest first. One the person snoozed is among them, with `snoozedUntil`: hide it
 	 * until then.
@@ -45,13 +50,15 @@ export interface InboxState {
 }
 
 /**
- * What the event stream yields: the server's frames it can read, and the socket dropping. A frame of
- * a type this client doesn't know is skipped before it gets here, and one saying which code serves
- * the inbox is the client's `update`'s, and goes there instead.
+ * What the event stream yields: the server's frames it can read, the socket dropping, and, last of
+ * all, the refusal that ended its reconnects. A frame of a type this client doesn't know is skipped
+ * before it gets here, and one saying which code serves the inbox is the client's `update`'s, and
+ * goes there instead.
  */
 export type InboxEvent =
 	| Exclude<ServerEvent, UnknownEvent | VersionEvent>
-	| { readonly type: "disconnected" };
+	| { readonly type: "disconnected" }
+	| { readonly type: "stopped"; readonly refusal: ApiError };
 
 /** An event, with the feed it came on: an inbox follows both, each on a socket of its own. */
 export type FeedEvent = InboxEvent & { readonly feed: Feed };
@@ -126,6 +133,8 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 
 		case "disconnected":
 			return state.status === "connecting" ? state : { ...state, status: "reconnecting" };
+		case "stopped":
+			return { ...state, status: "stopped", refusal: event.refusal };
 		case "ask.opened":
 		case "ask.updated": {
 			const { ask } = event;
@@ -185,12 +194,16 @@ export const mergeInboxes = (
 	workspace: InboxState,
 	paged: PagedAsks,
 ): InboxState => {
+	const refusal = own.refusal ?? workspace.refusal;
+
 	const status =
-		own.status === "live" && workspace.status === "live"
-			? "live"
-			: own.status === "reconnecting" || workspace.status === "reconnecting"
-				? "reconnecting"
-				: "connecting";
+		own.status === "stopped" || workspace.status === "stopped"
+			? "stopped"
+			: own.status === "live" && workspace.status === "live"
+				? "live"
+				: own.status === "reconnecting" || workspace.status === "reconnecting"
+					? "reconnecting"
+					: "connecting";
 
 	const latest = new Map<string, Ask>();
 
@@ -238,7 +251,7 @@ export const mergeInboxes = (
 
 	const shown = asks.filter(inList);
 
-	return {
+	const merged: InboxState = {
 		status,
 		open: inOrder(
 			shown.filter((ask) => ask.status !== "closed"),
@@ -253,6 +266,8 @@ export const mergeInboxes = (
 		// The own feed says of the person alone, and the workspace's of everyone else.
 		paused: new Map([...workspace.paused, ...own.paused]),
 	};
+
+	return refusal === undefined ? merged : { ...merged, refusal };
 };
 
 /**

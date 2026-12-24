@@ -169,7 +169,7 @@ export interface LoopbackConfig {
 	 * for its callers does: requests then carry no credential of their own. A function whose service
 	 * refuses it should throw an error carrying the refusal's HTTP status as `status`, and its code
 	 * as `code` where it has one: a refusal no wait would change, as 403, stops the feeds' sockets
-	 * reconnecting, where any other error is retried.
+	 * reconnecting, and so does the sixth 401 in a row, where any other error is retried.
 	 */
 	readonly token?: string | (() => string | Promise<string>);
 	/** A `fetch` to use instead of the global one. */
@@ -307,13 +307,14 @@ export interface LoopbackApi {
 	 * feed, each socket reconnecting for as long as the stream runs: backing off, and never sooner
 	 * than the `retryAfter` of a refused ticket. A version frame is `update`'s, and isn't among them.
 	 * A refusal no wait would change, of a ticket or of the token one is asked for with, as a 403
-	 * for a person no longer in the workspace, ends the reconnects: the stream fails with it.
+	 * for a person no longer in the workspace, or a 401 once six in a row say no fresh credential
+	 * will do, ends the reconnects: the stream says so (`stopped`), and fails with it.
 	 */
 	readonly events: Stream.Stream<FeedEvent, ApiError>;
 	/**
 	 * The inbox, kept current from both feeds of `events`, merged (`mergeInboxes`), and from the
 	 * pages `more` loads: one state per change. It fails as `events` does, with a refusal no wait
-	 * would change.
+	 * would change, its last state `stopped`, with why.
 	 */
 	readonly inbox: Stream.Stream<InboxState, ApiError>;
 	/**
@@ -771,8 +772,19 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			}),
 		);
 
-	/** A feed's frames, reconnecting for as long as the stream runs and each failure passes. */
-	const followFeed = (feed: Feed) => reconnecting(connection(feed));
+	/**
+	 * A feed's frames, reconnecting for as long as the stream runs and each failure passes. The
+	 * refusal that ends it is the last thing it says, and what it then fails with.
+	 */
+	const followFeed = (feed: Feed) =>
+		reconnecting(connection(feed)).pipe(
+			Stream.catchTag("ApiError", (refusal) =>
+				Stream.concat(
+					Stream.succeed<FeedEvent>({ type: "stopped", refusal, feed }),
+					Stream.fail(refusal),
+				),
+			),
+		);
 
 	const events = Stream.merge(followFeed("own"), followFeed("workspace"));
 
