@@ -175,6 +175,9 @@ const refusedWith = (refusal: RefusalFields) =>
 		}).whoami,
 	);
 
+/** For a case that plays a minute or more of reconnects on the test's clock: past the usual limit on a busy Mac. */
+const LONG_ON_ITS_CLOCK = 30_000;
+
 describe("the client, when things go wrong", () => {
 	it.effect("waits longer after each refused connection", () =>
 		Effect.gen(function* () {
@@ -255,31 +258,34 @@ describe("the client, when things go wrong", () => {
 		}),
 	);
 
-	it.effect("counts the credentials refused as stale afresh after anything else goes wrong", () =>
-		Effect.gen(function* () {
-			const asked = { own: 0, workspace: 0 };
+	it.effect(
+		"counts the credentials refused as stale afresh after anything else goes wrong",
+		() =>
+			Effect.gen(function* () {
+				const asked = { own: 0, workspace: 0 };
 
-			const client = make({
-				baseUrl: "https://loopback.test",
-				token: "t",
-				// Each feed's every fifth ticket is refused by a fault of the server's, and the rest as stale.
-				fetch: async (input) => {
-					const { searchParams } = new URL(new Request(input).url);
-					const feed = searchParams.get("feed") === "own" ? "own" : "workspace";
-					asked[feed] += 1;
+				const client = make({
+					baseUrl: "https://loopback.test",
+					token: "t",
+					// Each feed's every fifth ticket is refused by a fault of the server's, and the rest as stale.
+					fetch: async (input) => {
+						const { searchParams } = new URL(new Request(input).url);
+						const feed = searchParams.get("feed") === "own" ? "own" : "workspace";
+						asked[feed] += 1;
 
-					return Response.json({}, { status: asked[feed] % 5 === 0 ? 503 : 401 });
-				},
-				WebSocket: refusing().WebSocket,
-			});
+						return Response.json({}, { status: asked[feed] % 5 === 0 ? 503 : 401 });
+					},
+					WebSocket: refusing().WebSocket,
+				});
 
-			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
-			yield* advanceThrough(90_000);
-			expect(asked.own).toBeGreaterThan(10);
-			expect(asked.workspace).toBeGreaterThan(10);
-			expect(following.pollUnsafe()).toBeUndefined();
-			yield* Fiber.interrupt(following);
-		}),
+				const following = yield* Effect.forkChild(Stream.runDrain(client.events));
+				yield* advanceThrough(90_000);
+				expect(asked.own).toBeGreaterThan(10);
+				expect(asked.workspace).toBeGreaterThan(10);
+				expect(following.pollUnsafe()).toBeUndefined();
+				yield* Fiber.interrupt(following);
+			}),
+		LONG_ON_ITS_CLOCK,
 	);
 
 	it.effect("says the inbox has stopped, and why, before it fails with a refusal for good", () =>
@@ -610,14 +616,17 @@ describe("a wait Loopback asks for with Retry-After", () => {
 		}),
 	);
 
-	it.effect("holds a feed's next ticket a minute at most", () =>
-		Effect.gen(function* () {
-			const seen = yield* reconnecting("3600", [59_900, 60_200]);
-			expect(seen).toEqual([
-				{ own: 1, workspace: 1 },
-				{ own: 2, workspace: 2 },
-			]);
-		}),
+	it.effect(
+		"holds a feed's next ticket a minute at most",
+		() =>
+			Effect.gen(function* () {
+				const seen = yield* reconnecting("3600", [59_900, 60_200]);
+				expect(seen).toEqual([
+					{ own: 1, workspace: 1 },
+					{ own: 2, workspace: 2 },
+				]);
+			}),
+		LONG_ON_ITS_CLOCK,
 	);
 
 	it.effect("leaves the backoff as it is when the wait is shorter, absent or unreadable", () =>

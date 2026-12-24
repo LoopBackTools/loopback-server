@@ -362,16 +362,16 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   and `recent` once closed. The inbox is `live` once both feeds are, and `reconnecting` while either
   is. It is `stopped`, with the `refusal`, once either feed met one no wait would change
   (`reconnecting`, `socket.ts`): any 4xx but 408 and 429, and a 401 only as the sixth in a row, since
-  each reconnect asks for a fresh credential. It then keeps what it held. Each list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded
-  past, and from the last page `more(list)` loaded once there is one. A page that comes back short
-  with more to come stopped short on the server, so `more(list)` asks on until a page's worth has
-  come. Each list stops there (`reaches`, in the contract), as `mergeNewest` does on the server: an
-  ask a feed holds or hears of past that point waits for the page that holds it, so a list never
-  skips what lies between, and is kept meanwhile in `heard`, by `askKey`, as it was heard last, for
-  a front end showing it beside the lists to read. A feed's snapshot lets go of the loaded pages,
-  and a page that no longer carries on from where its list does is let go when it lands. An
-  `ask.removed` frame drops the ask it names, by its owner and id, from the feed's lists and from
-  every loaded page.
+  each reconnect asks for a fresh credential. It then keeps what it held. Each list carries on
+  (`more`) from the newer of the feeds' cursors, where neither has loaded past, and from the last
+  page `more(list)` loaded once there is one. A page that comes back short with more to come stopped
+  short on the server, so `more(list)` asks on until a page's worth has come. Each list stops there
+  (`reaches`, in the contract), as `mergeNewest` does on the server: an ask a feed holds or hears of
+  past that point waits for the page that holds it, so a list never skips what lies between, and is
+  kept meanwhile in `heard`, by `askKey`, as it was heard last, for a front end showing it beside the
+  lists to read. A feed's snapshot lets go of the loaded pages, and a page that no longer carries on
+  from where its list does is let go when it lands. An `ask.removed` frame drops the ask it names, by
+  its owner and id, from the feed's lists and from every loaded page.
 
 ### A thread's room
 
