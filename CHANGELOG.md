@@ -14,6 +14,13 @@
 - **Erasing a person's store no longer has to delete all their threads' rooms in the 30 seconds** the platform
   gives a store that takes no other call. Those finished, which are nearly all, go before that, while it still
   answers.
+- **A deployment's `/llms.txt` says how to connect Codex,** beside Claude Code: with the Loopback plugin for
+  it, whether the deployment's agents sign in with OAuth or send a token. The plugin's own MCP server is hosted
+  Loopback's, so any other deployment's goes into the person's `~/.codex/config.toml`, and the text has the
+  lines for it. A deployment has nothing to do.
+- **`connectCommands` has Codex's steps too,** as `codex`: `installPlugin`, `config` where the deployment's MCP
+  server isn't the plugin's own, and `signIn` where agents sign in with OAuth. A page that shows how to connect
+  an agent can show them. What it had stays as it was.
 
 ## [0.14.0] - 2026-12-23
 

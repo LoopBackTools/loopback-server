@@ -14,6 +14,33 @@ Run it where LOOPBACK_TOKEN holds the person's agents token. Ask them for it if 
 
 Don't install the Loopback plugin for this deployment: its MCP server signs in with OAuth only, and this deployment's agents sign in with a token, so the plugin can't connect to it yet.
 
+## Connect Codex
+
+Install the Loopback plugin for Codex, for the person. It holds Loopback's MCP server, and hooks that bring your questions and Codex's permission prompts to Loopback, without the person having to ask for it. It takes effect in sessions started afterwards.
+
+```sh
+codex plugin marketplace add LoopBackTools/codex-plugin
+codex plugin add loopback@loopback
+```
+
+The plugin's MCP server is hosted Loopback's, and Codex has no setting for another, so this deployment's goes into the person's ~/.codex/config.toml under the same name, and Codex uses it in place of the plugin's. If a [mcp_servers.loopback] is there already, this one replaces it.
+
+```toml
+[mcp_servers.loopback]
+url = "https://lb.example/mcp"
+bearer_token_env_var = "LOOPBACK_TOKEN"
+tool_timeout_sec = 3600
+default_tools_approval_mode = "approve"
+```
+
+The person has an hour to reply then, where Codex would give up on a call after five minutes. The last line lets every tool of Loopback's run without a prompt in Codex: tell the person so, and leave it out if they would rather be asked.
+
+Codex reads the person's agents token from LOOPBACK_TOKEN, so it has to be set where they start Codex. Ask them for it if you need it, and never write it into config.toml, the repository or a file of the project. Their inbox has a token of its own, which alone answers an ask: you never need it. There is nothing to sign in to here: where Loopback's tools are missing, the token wasn't set, and codex mcp login won't help.
+
+As Codex next starts it says "Hooks need review", and the person chooses "Trust all and continue", or reviews them first. That is theirs to do too: until then the plugin's tools work, and its hooks don't run. The hooks need node and git.
+
+As a session starts the plugin tells you to ask through Loopback and names the project; Codex's own question tool is turned to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. Plans stay in Codex.
+
 ## Connect another MCP client
 
 Add https://lb.example/mcp as a remote MCP server over streamable HTTP. Send the header Authorization: Bearer, then the person's agents token.

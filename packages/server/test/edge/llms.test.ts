@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { llmsTxt } from "../../src/edge/llms.ts";
+import hostedCodex from "./llms.hosted-codex.txt?raw";
 import oauth from "./llms.oauth.txt?raw";
 import token from "./llms.token.txt?raw";
 
@@ -19,4 +20,10 @@ describe("a deployment's llms.txt", () => {
 			);
 		},
 	);
+
+	it("tells Codex to use the plugin's own MCP server on hosted Loopback, which it is the address of", () => {
+		const text = llmsTxt("https://app.loopback.tools", "oauth", "https://app.loopback.tools/w/w1");
+		const from = text.indexOf("## Connect Codex\n");
+		expect(text.slice(from, text.indexOf("\n## ", from))).toBe(hostedCodex);
+	});
 });

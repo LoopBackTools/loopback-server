@@ -35,10 +35,9 @@ export interface ClientProfile {
 	readonly hooksCallHidden: boolean;
 	/**
 	 * How an agent connects the client to a deployment, for the way its agents sign in, as the
-	 * deployment's `/llms.txt` tells it under a heading naming the client. Absent for a client whose
-	 * plugin isn't published yet.
+	 * deployment's `/llms.txt` tells it under a heading naming the client.
 	 */
-	readonly connect?: (commands: ConnectCommands) => string;
+	readonly connect: (commands: ConnectCommands) => string;
 }
 
 /** A version's numbers, `0.173.0` as `[0, 173, 0]`, where it reads as one. */

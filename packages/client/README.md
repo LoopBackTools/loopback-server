@@ -194,7 +194,10 @@ tells an agent: the MCP server (`mcp`) and the `llms.txt` itself, and, by `signI
 command that installs the Claude Code plugin pointed at the deployment (`installPlugin`) and the
 plugin's server the person signs in to in `/mcp` (`server`), where agents sign in with OAuth, or the
 command that adds the MCP server to Claude Code with the agents token (`addServer`), where they send
-a token, as the plugin's server signs in with OAuth only. `baseUrl` is where the
+a token, as the plugin's server signs in with OAuth only. For Codex (`codex`) it is the plugin either
+way: the commands that install it (`installPlugin`), the table for `~/.codex/config.toml` that names the
+deployment's MCP server in place of the plugin's (`config`, absent where they are the same), and the
+command that signs the person in (`signIn`), where agents sign in with OAuth. `baseUrl` is where the
 client says Loopback is, without a trailing slash, so a page served from another origin names the
 deployment's, never its own. `EDGE_ROUTES` is where on it each part of the edge is: the API (`api`),
 the event socket (`events`), the OpenAPI document (`openApi`), the MCP server (`mcp`), `llmsTxt`, and

@@ -12,9 +12,13 @@ export type AgentSignIn = "oauth" | "token";
 /** The marketplace the Claude Code plugin is installed from, the same for every deployment. */
 export const PLUGIN_MARKETPLACE = "LoopBackTools/claude-plugin";
 
+/** The marketplace the Codex plugin is installed from, the same for every deployment. */
+const CODEX_MARKETPLACE = "LoopBackTools/codex-plugin";
+
 /**
- * The MCP server the Claude Code plugin connects to unless it is installed with another: Loopback's
- * hosted one. The plugin holds the server, as `loopback`, and takes another as its `mcp_url` option.
+ * The MCP server each plugin holds, as `loopback`: Loopback's hosted one. The Claude Code plugin takes
+ * another as its `mcp_url` option. The Codex plugin can't, as Codex has no such options, but a server
+ * of the person's own by the same name takes the place of the plugin's.
  */
 export const PLUGIN_MCP_URL = "https://app.loopback.tools/mcp";
 
@@ -24,12 +28,19 @@ export const PLUGIN_MCP_URL = "https://app.loopback.tools/mcp";
  */
 export const PLUGIN_SERVER = "plugin:loopback:loopback";
 
+/** What installs the Codex plugin, for the person: two commands, a line each. */
+interface CodexPlugin {
+	/** Adds the plugin's marketplace, then installs the plugin from it. */
+	readonly installPlugin: string;
+}
+
 /**
- * What connects an agent to a deployment, for the way its agents sign in. The plugin is the one
- * install where they sign in with OAuth: it holds Loopback's MCP server, which then needs only the
+ * What connects an agent to a deployment, for the way its agents sign in. Claude Code's plugin is its
+ * one install where they sign in with OAuth: it holds Loopback's MCP server, which then needs only the
  * person's sign-in. Where they send a token it can't connect, as its server signs in with OAuth only
  * (Claude Code turns OAuth off for a server whose config holds an `Authorization` header), so the
- * MCP server is added on its own, with the token.
+ * MCP server is added on its own, with the token. Codex's plugin (`codex`) works with either: its
+ * hooks call whichever server is named `loopback`, the person's own too (Codex 0.173.0, measured).
  */
 export type ConnectCommands =
 	| {
@@ -43,6 +54,17 @@ export type ConnectCommands =
 			readonly installPlugin: string;
 			/** The plugin's server, which the person signs in to in `/mcp` (`PLUGIN_SERVER`). */
 			readonly server: string;
+			/** The same for Codex. */
+			readonly codex: CodexPlugin & {
+				/**
+				 * The deployment's MCP server as a table of the person's `~/.codex/config.toml`, in place of
+				 * the plugin's. Absent where the deployment's is the plugin's own (`PLUGIN_MCP_URL`), as the
+				 * table would only take the plugin's settings away.
+				 */
+				readonly config?: string;
+				/** Signs the person in to the server, in their browser. */
+				readonly signIn: string;
+			};
 			/** Where the deployment tells an agent how to connect itself, then how to use Loopback. */
 			readonly llmsTxt: string;
 	  }
@@ -55,9 +77,35 @@ export type ConnectCommands =
 			 * the person's agents token from `LOOPBACK_TOKEN`.
 			 */
 			readonly addServer: string;
+			/** What connects Codex, whose plugin works with a token too. */
+			readonly codex: CodexPlugin & {
+				/**
+				 * The deployment's MCP server as a table of the person's `~/.codex/config.toml`, in place of
+				 * the plugin's, sending the person's agents token from `LOOPBACK_TOKEN`.
+				 */
+				readonly config: string;
+			};
 			/** Where the deployment tells an agent how to connect itself, then how to use Loopback. */
 			readonly llmsTxt: string;
 	  };
+
+const CODEX_PLUGIN: CodexPlugin = {
+	installPlugin: `codex plugin marketplace add ${CODEX_MARKETPLACE}\ncodex plugin add loopback@loopback`,
+};
+
+/**
+ * The MCP server at `mcp` as a table of Codex's config, with the settings the plugin gives its own: an
+ * hour to reply in, where Codex gives a call five minutes, and its tools run without asking. `auth` is
+ * the line that sends a token, where one is sent.
+ */
+const codexServer = (mcp: string, ...auth: ReadonlyArray<string>): string =>
+	[
+		"[mcp_servers.loopback]",
+		`url = "${mcp}"`,
+		...auth,
+		"tool_timeout_sec = 3600",
+		'default_tools_approval_mode = "approve"',
+	].join("\n");
 
 /**
  * What connects an agent to the deployment whose edge is served at `edge`, with no trailing slash:
@@ -72,17 +120,23 @@ export const connectCommands = (edge: string, signIn: AgentSignIn): ConnectComma
 			signIn,
 			mcp,
 			addServer: `claude mcp add --scope user --transport http loopback ${mcp} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
+			codex: {
+				...CODEX_PLUGIN,
+				config: codexServer(mcp, 'bearer_token_env_var = "LOOPBACK_TOKEN"'),
+			},
 			llmsTxt,
 		};
 	}
 
 	const install = `claude plugin install loopback --marketplace ${PLUGIN_MARKETPLACE}`;
+	const codex = { ...CODEX_PLUGIN, signIn: "codex mcp login loopback" };
+	const connected = { signIn, mcp, server: PLUGIN_SERVER, llmsTxt };
 
-	return {
-		signIn,
-		mcp,
-		installPlugin: mcp === PLUGIN_MCP_URL ? install : `${install} --config mcp_url=${mcp}`,
-		server: PLUGIN_SERVER,
-		llmsTxt,
-	};
+	return mcp === PLUGIN_MCP_URL
+		? { ...connected, installPlugin: install, codex }
+		: {
+				...connected,
+				installPlugin: `${install} --config mcp_url=${mcp}`,
+				codex: { ...codex, config: codexServer(mcp) },
+			};
 };

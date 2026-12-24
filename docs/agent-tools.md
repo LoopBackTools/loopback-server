@@ -25,7 +25,7 @@ exactly.
 - **Presence** (two people's cursors on one ask). It belongs with the UI and the live socket.
 - **Messages the person starts.** A person can't write to an agent that isn't waiting on an ask. That
   needs a way to find the agent's session, and is its own piece of work.
-- **Setup guides for other agents** (Codex, Cursor, OpenCode). A docs task.
+- **Setup guides for other agents** (Cursor, OpenCode). A docs task.
 
 ## Anti-goals
 

@@ -523,6 +523,13 @@ describe("the commands that connect an agent", () => {
 			installPlugin:
 				"claude plugin install loopback --marketplace LoopBackTools/claude-plugin --config mcp_url=https://edge.example/mcp",
 			server: "plugin:loopback:loopback",
+			codex: {
+				installPlugin:
+					"codex plugin marketplace add LoopBackTools/codex-plugin\ncodex plugin add loopback@loopback",
+				config:
+					'[mcp_servers.loopback]\nurl = "https://edge.example/mcp"\ntool_timeout_sec = 3600\ndefault_tools_approval_mode = "approve"',
+				signIn: "codex mcp login loopback",
+			},
 			llmsTxt: "https://edge.example/llms.txt",
 		});
 	});
@@ -535,12 +542,26 @@ describe("the commands that connect an agent", () => {
 		});
 	});
 
-	it("add the MCP server without the plugin where agents send a token, as the plugin's server signs in with OAuth only", () => {
+	it("give Codex no server of the person's own where the edge's is the plugin's, which it would take the place of", () => {
+		expect(connectCommands("https://app.loopback.tools", "oauth").codex).toStrictEqual({
+			installPlugin:
+				"codex plugin marketplace add LoopBackTools/codex-plugin\ncodex plugin add loopback@loopback",
+			signIn: "codex mcp login loopback",
+		});
+	});
+
+	it("add the MCP server without the plugin to Claude Code where agents send a token, as that plugin's server signs in with OAuth only, and with it to Codex", () => {
 		expect(connectCommands("https://edge.example", "token")).toEqual({
 			signIn: "token",
 			mcp: "https://edge.example/mcp",
 			addServer:
 				'claude mcp add --scope user --transport http loopback https://edge.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"',
+			codex: {
+				installPlugin:
+					"codex plugin marketplace add LoopBackTools/codex-plugin\ncodex plugin add loopback@loopback",
+				config:
+					'[mcp_servers.loopback]\nurl = "https://edge.example/mcp"\nbearer_token_env_var = "LOOPBACK_TOKEN"\ntool_timeout_sec = 3600\ndefault_tools_approval_mode = "approve"',
+			},
 			llmsTxt: "https://edge.example/llms.txt",
 		});
 	});

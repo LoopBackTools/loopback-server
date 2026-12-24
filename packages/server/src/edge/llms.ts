@@ -4,15 +4,11 @@ import { CLIENTS } from "./clients/profiles.ts";
 import { INSTRUCTIONS } from "./instructions.ts";
 
 /**
- * How an agent connects each client that says how (`ClientProfile.connect`), each under a heading
- * naming it, in the order the server lists its clients.
+ * How an agent connects each client the server has a profile for (`ClientProfile.connect`), each under
+ * a heading naming it, in the order the server lists them.
  */
 const connectEach = (commands: ConnectCommands): string =>
-	CLIENTS.flatMap((client) =>
-		client.connect === undefined
-			? []
-			: [`## Connect ${client.title}\n\n${client.connect(commands)}\n\n`],
-	).join("");
+	CLIENTS.map(({ title, connect }) => `## Connect ${title}\n\n${connect(commands)}\n\n`).join("");
 
 /**
  * The deployment's `/llms.txt`: how an agent connects itself to this Loopback, then how to use it.
