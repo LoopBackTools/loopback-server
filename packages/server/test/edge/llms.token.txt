@@ -23,7 +23,7 @@ codex plugin marketplace add LoopBackTools/codex-plugin
 codex plugin add loopback@loopback
 ```
 
-The plugin's MCP server is hosted Loopback's, and Codex has no setting for another, so this deployment's goes into the person's ~/.codex/config.toml under the same name, and Codex uses it in place of the plugin's. If a [mcp_servers.loopback] is there already, this one replaces it.
+The plugin's MCP server is hosted Loopback's, and Codex has no setting for another, so this deployment's goes into the person's ~/.codex/config.toml under the same name, and Codex uses it in place of the plugin's. If a [mcp_servers.loopback] is there already, this one replaces it, with any table below it ([mcp_servers.loopback.…]).
 
 ```toml
 [mcp_servers.loopback]

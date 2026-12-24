@@ -29,7 +29,7 @@ const serverOf = (config: string | undefined): string =>
 		? `If the person added Loopback's MCP server themselves before, as loopback, remove it first, as Codex uses it in place of the plugin's, without the plugin's settings:
 
 ${block("sh", "codex mcp remove loopback")}`
-		: `The plugin's MCP server is hosted Loopback's, and Codex has no setting for another, so this deployment's goes into the person's ~/.codex/config.toml under the same name, and Codex uses it in place of the plugin's. If a [mcp_servers.loopback] is there already, this one replaces it.
+		: `The plugin's MCP server is hosted Loopback's, and Codex has no setting for another, so this deployment's goes into the person's ~/.codex/config.toml under the same name, and Codex uses it in place of the plugin's. If a [mcp_servers.loopback] is there already, this one replaces it, with any table below it ([mcp_servers.loopback.…]).
 
 ${block("toml", config)}
 
