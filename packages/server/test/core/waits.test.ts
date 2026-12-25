@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { PermissionInput, Reply } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { exports, waitUntil } from "cloudflare:workers";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import { askPermission, askQuestion } from "../../src/core/agent.ts";
@@ -98,7 +98,7 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 	});
 
 	return {
-		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
+		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined, waitUntil),
 		leave: () => {
 			away = true;
 		},
@@ -527,6 +527,66 @@ describe("a wait whose store goes away", LIMIT, () => {
 				askId,
 				message: expect.stringContaining('"behavior":"allow"'),
 			});
+		}),
+	);
+});
+
+/**
+ * Drops the ask's wait sockets and has its store take nothing more for `ms`, as one busy with something
+ * long does, so the wait's next try hangs. Answers how many sockets the store has taken since.
+ */
+const holdUp = (ada: Caller, askId: string, ms: number) =>
+	Effect.promise(() =>
+		runInDurableObject(personStub(ada.space, ada.actor.id), (_object, state) => {
+			let taken = 0;
+			const accept = state.acceptWebSocket.bind(state);
+
+			Object.assign(state, {
+				acceptWebSocket: (...args: Parameters<typeof accept>) => {
+					taken += 1;
+					accept(...args);
+				},
+			});
+
+			for (const socket of state.getWebSockets(`wait:${askId}`)) {
+				socket.close(1012, "Loopback was updated.");
+			}
+
+			void state.blockConcurrencyWhile(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, ms);
+					}),
+			);
+
+			return () => taken;
+		}),
+	);
+
+describe("a wait whose store takes its socket only once its call has answered", LIMIT, () => {
+	// Through the core's own entry point, in the system's time: a test's own call never ends, and it is the
+	// call's end that has the platform drop what it left to do.
+	it.live("leaves no agent counted as waiting", () =>
+		Effect.gen(function* () {
+			const ada = callerFor("ada", crypto.randomUUID());
+			const hearer = hearing(5000);
+			const asked = core().askQuestion(ada, QUESTION, undefined, hearer.wait, undefined);
+			const askId = yield* openedBy(ada, hearer);
+			const taken = yield* holdUp(ada, askId, 8000);
+
+			expect(yield* Effect.promise(() => asked)).toMatchObject({ outcome: "waiting", askId });
+			expect(taken()).toBe(0);
+
+			// The store answers this only once it takes calls again, the wait's before it.
+			let open = yield* openWaits(ada, askId);
+
+			for (let tries = 0; tries < 50 && (taken() === 0 || open > 0); tries += 1) {
+				yield* Effect.sleep(100);
+				open = yield* openWaits(ada, askId);
+			}
+
+			expect(taken()).toBe(1);
+			expect(open).toBe(0);
 		}),
 	);
 });

@@ -15,7 +15,7 @@ import type {
 } from "@loopbacktools/contract";
 import { problem } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { exports, WorkerEntrypoint } from "cloudflare:workers";
+import { exports, waitUntil, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { log, loggerLayer } from "../log/index.ts";
@@ -143,7 +143,13 @@ const runtimeOf = (stores: StoreNamespaces, env: CoreBindings): CoreRuntime => {
 	if (runtime === undefined) {
 		runtime = ManagedRuntime.make(
 			Layer.mergeAll(
-				Spaces.layer(stores, { revision: REVISION, build: buildOf(env) }, locationOf(env)),
+				Spaces.layer(
+					stores,
+					{ revision: REVISION, build: buildOf(env) },
+					locationOf(env),
+					// The runtime outlives each call, and the platform's own function finds the call it runs in.
+					waitUntil,
+				),
 				Files.layer(env.FILES),
 				loggerLayer(CORE),
 			),

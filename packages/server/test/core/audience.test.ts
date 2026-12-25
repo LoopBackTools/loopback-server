@@ -15,7 +15,7 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env, exports, waitUntil } from "cloudflare:workers";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Cause, Clock, Duration, Effect, Exit, Layer, Option, Predicate } from "effect";
@@ -2653,6 +2653,7 @@ const intercepting = (
 		{ space: () => exports.Space, person: () => namespace },
 		{ revision: REVISION },
 		undefined,
+		waitUntil,
 	);
 };
 

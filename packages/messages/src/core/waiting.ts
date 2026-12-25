@@ -6,6 +6,7 @@
  * and held at most 50 s, and a held wait returning on a page that is replaced or reports.
  */
 import { openSocket } from "@loopbacktools/server/restart";
+import { waitUntil } from "cloudflare:workers";
 import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from "effect";
 import type { Page } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
@@ -335,6 +336,7 @@ export const openWait = Effect.fn("Waiting.openWait")(function* (
 			const response = yield* openSocket(
 				() => fetch(waitRequest(waitFor)),
 				(cause) => new WaitUnavailable({ cause }),
+				waitUntil,
 				within,
 			);
 

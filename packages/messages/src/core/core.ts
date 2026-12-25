@@ -12,7 +12,7 @@ import type { MessagesError, ServiceResult } from "@loopbacktools/server/log";
 import { buildOf, OURS_ALONE, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
 import type { StubOptions } from "@loopbacktools/server/restart";
 import { LOCATION_RULE, locationOf } from "@loopbacktools/server/runtime";
-import { WorkerEntrypoint } from "cloudflare:workers";
+import { waitUntil, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Context, Data, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -146,7 +146,7 @@ class Stores extends Context.Service<
 export const boardSocket = (
 	send: (options: StubOptions) => Promise<Response>,
 ): Effect.Effect<Response> =>
-	open(send).pipe(
+	open(send, waitUntil).pipe(
 		Effect.flatMap((answer) =>
 			answer.status === RESTARTING_STATUS
 				? Effect.andThen(

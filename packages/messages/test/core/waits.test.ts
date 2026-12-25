@@ -225,6 +225,49 @@ const linesOf = (calls: ReadonlyArray<ReadonlyArray<unknown>>, event: string) =>
 		Predicate.hasProperty(line, "event") && line.event === event ? [line] : [],
 	);
 
+/**
+ * Drops the board's sockets and has it take nothing more for `ms`, as one busy with something long does,
+ * so a wait's next try hangs. Answers how many sockets the board has taken since.
+ */
+const holdUp = (board: BoardEnvelope, ms: number) =>
+	Effect.promise(() =>
+		runInDurableObject(stubOf(board), (_object, state) => {
+			let taken = 0;
+			const accept = state.acceptWebSocket.bind(state);
+
+			Object.assign(state, {
+				acceptWebSocket: (...args: Parameters<typeof accept>) => {
+					taken += 1;
+					accept(...args);
+				},
+			});
+
+			for (const socket of state.getWebSockets()) {
+				socket.close(1012, "Loopback was updated.");
+			}
+
+			void state.blockConcurrencyWhile(
+				() =>
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, ms);
+					}),
+			);
+
+			return () => taken;
+		}),
+	);
+
+/** How many of the board's sockets are open. */
+const openSockets = (board: BoardEnvelope) =>
+	Effect.promise(() =>
+		runInDurableObject(
+			stubOf(board),
+			(_object, state) =>
+				state.getWebSockets().filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN)
+					.length,
+		),
+	);
+
 describe("waiting", () => {
 	it.live("wakes a waiting name when a thread is addressed to it", () =>
 		Effect.gen(function* () {
@@ -457,6 +500,37 @@ describe("waiting", () => {
 			const page = yield* waitVia(ada, { as: reviewer }, recording().wait);
 			expect(said(page)).toEqual(["planner: For you"]);
 		}),
+	);
+
+	it.live(
+		"leaves no wait open where its board takes the socket only once its call has answered",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+				const ada = callerIn(space, ADA);
+				const alpha = boardIn(space, "alpha");
+				const reviewer = yield* tokenVia(ada, "alpha", "reviewer");
+				const recorded = recording(4000);
+				const held = core().wait(ada, { as: reviewer }, recorded.wait);
+				yield* until(() => recorded.laps().length > 0, "told the caller the first lap");
+				const taken = yield* holdUp(alpha, 8000);
+
+				expect(yield* waited(held)).toMatchObject({ entries: [] });
+				expect(taken()).toBe(0);
+
+				// The board answers this only once it takes calls again, the wait's before it.
+				let open = yield* openSockets(alpha);
+
+				for (let tries = 0; tries < 50 && (taken() === 0 || open > 0); tries += 1) {
+					yield* Effect.sleep(100);
+					open = yield* openSockets(alpha);
+				}
+
+				// One still open would keep the name live, though its agent waits no more.
+				expect(taken()).toBe(1);
+				expect(open).toBe(0);
+			}),
+		30_000,
 	);
 
 	it.live("completes a wait task once, and answers the same page every time it is read", () =>

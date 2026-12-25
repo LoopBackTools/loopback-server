@@ -2,7 +2,7 @@ import type { Audience, Reply, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env, exports, waitUntil } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
@@ -406,6 +406,7 @@ describe("removing a person from a workspace", () => {
 			},
 			{ revision: REVISION },
 			undefined,
+			waitUntil,
 		);
 
 		// R2 fails as the first run reaches her files: her store is erased, and her files are left.

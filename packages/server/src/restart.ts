@@ -227,6 +227,12 @@ export const OURS_ALONE: StubOptions = { retry: { maxRetries: 0 } };
 export const OPENS_WITHIN_MS = 10_000;
 
 /**
+ * Has the platform go on with `after` once the call it came from has answered, for at most 30 s: its
+ * `waitUntil`.
+ */
+export type Keep = (after: Promise<unknown>) => void;
+
+/**
  * Lets go of what a store answered an upgrade with once nobody waited for it any more. A socket it took
  * is closed, as the store would otherwise count somebody on it, such as an agent still waiting.
  */
@@ -239,12 +245,15 @@ const letGo = async (answer: Response) => {
 /**
  * One try at opening a socket to a store, as `send` makes it, given up after `OPENS_WITHIN_MS`, or after
  * `within` ms where its caller has less time left: it fails as `refused` makes it, as one the platform
- * rejected does. A try given up may still reach the store, so what it answers then is let go of. It
- * isn't cancelled by a signal, which would leave the socket the store goes on to take open there.
+ * rejected does. A try given up may still reach the store, so what it answers then is let go of, by
+ * `keep`: the call has often answered by then, and the platform drops what such a call left to do, while
+ * the socket stays open in the store. It isn't cancelled by a signal, which would leave the socket the
+ * store goes on to take open there too.
  */
 export const openSocket = <E>(
 	send: () => Promise<Response>,
 	refused: (cause: unknown) => E,
+	keep: Keep,
 	within: number = OPENS_WITHIN_MS,
 ): Effect.Effect<Response, E> =>
 	Effect.suspend(() => {
@@ -260,8 +269,10 @@ export const openSocket = <E>(
 		}).pipe(
 			Effect.onInterrupt(() =>
 				Effect.sync(() => {
-					// One that failed after all, or whose answer can't be let go of, has nobody left to tell.
-					opening?.then(letGo).catch(() => {});
+					if (opening !== undefined) {
+						// One that failed after all, or whose answer can't be let go of, has nobody left to tell.
+						keep(opening.then(letGo).catch(() => {}));
+					}
 				}),
 			),
 			Effect.timeoutOrElse({
@@ -302,7 +313,7 @@ export const openSocket = <E>(
  *   spent was never answered on its merits, and is the defect too.
  * - `open` opens a socket, as `reach` sends a call that is safe to run twice, each try given up after
  *   `OPENS_WITHIN_MS` (`openSocket`). One given up isn't tried again: the store is there and doesn't
- *   answer, and whoever follows it by a socket opens it again itself.
+ *   answer, and whoever follows it by a socket opens it again itself. `keep` closes one that opens later.
  */
 export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error) => {
 	/** Whether a call the object refused may be tried again, for a call that is safe to run twice. */
@@ -334,11 +345,15 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 			safeTwice,
 		);
 
-	const open = (send: (options: StubOptions) => Promise<Response>): Effect.Effect<Response> =>
+	const open = (
+		send: (options: StubOptions) => Promise<Response>,
+		keep: Keep,
+	): Effect.Effect<Response> =>
 		tried(
 			openSocket(
 				() => send(OURS_ALONE),
 				(cause) => new Refused({ cause }),
+				keep,
 			),
 			true,
 		);

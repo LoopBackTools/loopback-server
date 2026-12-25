@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { env, exports, waitUntil } from "cloudflare:workers";
 import { Effect, Exit, Predicate } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
@@ -243,7 +243,7 @@ const losingAnswer = (refusal: () => Error) => {
 	});
 
 	return {
-		layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined),
+		layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined, waitUntil),
 		lost: () => lost,
 	};
 };
@@ -577,7 +577,9 @@ describe("erasing a space across a release", () => {
 				expect(yield* Effect.promise(() => identityOf(space, "ada"))).toEqual([]);
 				expect(yield* spaceClientFor(space).people()).toEqual([]);
 			}).pipe(
-				Effect.provide(Spaces.layer({ ...bound, person: restarting.namespace }, caller, undefined)),
+				Effect.provide(
+					Spaces.layer({ ...bound, person: restarting.namespace }, caller, undefined, waitUntil),
+				),
 				Effect.provide(Files.layer(env.FILES)),
 			);
 		},
@@ -695,7 +697,9 @@ describe("erasing a space partway", () => {
 			const gone = yield* Effect.exit(personClientFor(space, "late").get(asked));
 			expect(Exit.isFailure(gone) && JSON.stringify(gone.cause)).toContain("AskNotFound");
 		}).pipe(
-			Effect.provide(Spaces.layer({ ...bound, space: hooked.namespace }, caller, undefined)),
+			Effect.provide(
+				Spaces.layer({ ...bound, space: hooked.namespace }, caller, undefined, waitUntil),
+			),
 			Effect.provide(Files.layer(env.FILES)),
 		);
 	});
@@ -737,7 +741,9 @@ describe("erasing a space partway", () => {
 			expect(yield* Effect.promise(() => identityOf(space, "ada"))).toEqual([]);
 			expect(yield* spaceClientFor(space).people()).toEqual([]);
 		}).pipe(
-			Effect.provide(Spaces.layer({ ...bound, person: hooked.namespace }, caller, undefined)),
+			Effect.provide(
+				Spaces.layer({ ...bound, person: hooked.namespace }, caller, undefined, waitUntil),
+			),
 			Effect.provide(Files.layer(env.FILES)),
 		);
 	});
@@ -783,7 +789,7 @@ describe("erasing a space partway", () => {
 			expect((yield* Effect.promise(adaFiles)).objects).toEqual([]);
 			expect(yield* spaceClientFor(space).people()).toEqual([]);
 		}).pipe(
-			Effect.provide(Spaces.layer(bound, caller, undefined)),
+			Effect.provide(Spaces.layer(bound, caller, undefined, waitUntil)),
 			Effect.provide(Files.layer(env.FILES)),
 		);
 	});
@@ -841,7 +847,7 @@ const reconnectingOnRelease = () => {
 	});
 
 	return {
-		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
+		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined, waitUntil),
 		release,
 		waits: () => waits,
 	};
@@ -895,7 +901,7 @@ const holdingCallOnRelease = (method: string) => {
 	});
 
 	return {
-		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
+		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined, waitUntil),
 		release,
 		held: () => held,
 	};

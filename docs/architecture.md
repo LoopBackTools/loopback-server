@@ -1093,7 +1093,9 @@ sooner where the call has less time left, and counts as one that failed. That li
 to a store: an agent's wait, an inbox's, and both kinds on a Messages board. An inbox's or a board's live
 socket isn't tried again after it, as its client connects again by itself. Giving a try up doesn't stop it
 from reaching the store, which would then count an agent as waiting, so a socket that opens too late is
-closed as it comes.
+closed as it comes. That closing is handed to the platform's `waitUntil`, since the call has often answered
+by then: what a call leaves undone is dropped, and the store keeps the socket. A Worker goes on with it for
+at most 30 s after the answer, so a store that takes longer than that keeps the socket still.
 
 ### A request's body
 

@@ -18,6 +18,13 @@ const { open } = storeCalls("restarting", (cause) => new Error("Never answered."
 
 const never = () => new Promise<Response>(() => {});
 
+/** What is handed on to run once the call has answered, noted as it comes. */
+const keeping = () => {
+	const kept: Array<Promise<unknown>> = [];
+
+	return { kept, keep: (after: Promise<unknown>) => void kept.push(after) };
+};
+
 /** Lets what was sent come back: it answers in the system's time, not the test's. */
 const settling = Effect.promise(
 	() =>
@@ -38,7 +45,7 @@ describe("opening a socket to a store", () => {
 					sent.push(options);
 
 					return never();
-				}),
+				}, keeping().keep),
 			);
 
 			yield* seconds(9);
@@ -62,10 +69,13 @@ describe("opening a socket to a store", () => {
 			server?.accept();
 			server?.addEventListener("close", ({ code }) => closed.push(code));
 
-			const opening = yield* Effect.forkChild(open(() => late.promise));
+			const { kept, keep } = keeping();
+			const opening = yield* Effect.forkChild(open(() => late.promise, keep));
 			yield* seconds(10);
 			yield* Fiber.await(opening);
 			expect(closed).toEqual([]);
+			// The call answers now, so the platform has to be asked to see the closing through.
+			expect(kept).toHaveLength(1);
 
 			late.resolve(new Response(null, { status: 101, webSocket: client ?? null }));
 			yield* settling;
@@ -80,14 +90,18 @@ describe("opening a socket to a store", () => {
 			server?.accept();
 			server?.addEventListener("close", ({ code }) => closed.push(code));
 
+			const { kept, keep } = keeping();
+
 			const answer = yield* open(
 				async () => new Response(null, { status: 101, webSocket: client ?? null }),
+				keep,
 			);
 
 			answer.webSocket?.accept();
 			yield* seconds(60);
 			yield* settling;
 			expect(closed).toEqual([]);
+			expect(kept).toEqual([]);
 			answer.webSocket?.close(1000, "Done.");
 		}),
 	);
@@ -114,6 +128,8 @@ describe("opening a socket to a store", () => {
 				person: () => person,
 			} satisfies StoreNamespaces;
 
+			const { kept, keep } = keeping();
+
 			const opening = yield* Effect.gen(function* () {
 				const spaces = yield* Spaces;
 
@@ -122,12 +138,13 @@ describe("opening a socket to a store", () => {
 					"a-ticket",
 					new Request("http://inbox/events", { headers: { Upgrade: "websocket" } }),
 				);
-			}).pipe(Effect.provide(Spaces.layer(stores, caller, undefined)), Effect.forkChild);
+			}).pipe(Effect.provide(Spaces.layer(stores, caller, undefined, keep)), Effect.forkChild);
 
 			yield* settling;
 			yield* seconds(10);
 			const exit = yield* Fiber.await(opening);
 			expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(SpaceUnreachable);
+			expect(kept).toHaveLength(1);
 		}),
 	);
 });

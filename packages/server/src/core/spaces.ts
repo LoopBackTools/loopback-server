@@ -36,7 +36,7 @@ import type {
 } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import { openSocket, OURS_ALONE } from "../restart.ts";
-import type { StubOptions } from "../restart.ts";
+import type { Keep, StubOptions } from "../restart.ts";
 import { storeStub } from "../runtime.ts";
 
 /** A store that could not take a wait just now: restarting onto new code, or unreachable. */
@@ -244,12 +244,13 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 	 * The core's stores, called as code of `version`, so a store still on older code knows to
 	 * restart, and each made at `location` when it is made. The namespaces are read at every use,
 	 * never once: a core created seconds ago can run before its classes are bound, and a runtime
-	 * built then must reach them once they are.
+	 * built then must reach them once they are. `keep` runs on what a call leaves to do as it answers.
 	 */
 	static readonly layer = (
 		namespaces: StoreNamespaces,
 		version: Version,
 		location: DurableObjectLocationHint | undefined,
+		keep: Keep,
 	) => {
 		const spaceStores = () => bound(namespaces.space());
 		const personStores = () => bound(namespaces.person());
@@ -398,7 +399,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					url.searchParams.set("ticket", secret);
 					const handed = new Request(url, { method: request.method, headers: upgradeOf(request) });
 
-					return yield* openSpace((options) => found.stub(options).fetch(named(handed)));
+					return yield* openSpace((options) => found.stub(options).fetch(named(handed)), keep);
 				}),
 				// Tried once: a wait that can't open is opened again by its call (`replyTo`), or its task is
 				// looked at again, so the platform tries none of its own.
@@ -422,6 +423,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 							const response = yield* openSocket(
 								() => personStub(space, person, OURS_ALONE).fetch(named(upgrade)),
 								(cause) => new SpaceUnavailable({ cause }),
+								keep,
 								within,
 							);
 

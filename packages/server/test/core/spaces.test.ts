@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { exports, waitUntil } from "cloudflare:workers";
 import { Effect, Exit, Option, Predicate } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
@@ -53,7 +53,12 @@ const restarting = (...refusals: Array<unknown>) => {
 	} as DurableObjectNamespace<Space>;
 
 	return {
-		layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),
+		layer: Spaces.layer(
+			{ space: () => namespace, person: bound.person },
+			caller,
+			undefined,
+			waitUntil,
+		),
 		made: () => made,
 	};
 };
@@ -134,7 +139,7 @@ describe("the core's spaces", () => {
 				expect(spaces.refOf("lazy", "ada")).toBe(
 					personRef(exports.Person.idFromName(personName("lazy", "ada")).toString()),
 				);
-			}).pipe(Effect.provide(Spaces.layer(lazy, caller, undefined)));
+			}).pipe(Effect.provide(Spaces.layer(lazy, caller, undefined, waitUntil)));
 		},
 	);
 
@@ -214,7 +219,12 @@ describe("the core's spaces", () => {
 			expect(person.seen).toEqual([{ ...OURS_ALONE, locationHint: "weur" }]);
 		}).pipe(
 			Effect.provide(
-				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, "weur"),
+				Spaces.layer(
+					{ space: space.namespace, person: person.namespace },
+					caller,
+					"weur",
+					waitUntil,
+				),
 			),
 		);
 	});
@@ -236,7 +246,12 @@ describe("the core's spaces", () => {
 			}
 		}).pipe(
 			Effect.provide(
-				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, undefined),
+				Spaces.layer(
+					{ space: space.namespace, person: person.namespace },
+					caller,
+					undefined,
+					waitUntil,
+				),
 			),
 		);
 	});
@@ -324,7 +339,12 @@ describe("the core's spaces", () => {
 				expect(erased).toEqual([OURS_ALONE, OURS_ALONE, OURS_ALONE, OURS_ALONE]);
 			}).pipe(
 				Effect.provide(
-					Spaces.layer({ space: space.namespace, person: person.namespace }, caller, undefined),
+					Spaces.layer(
+						{ space: space.namespace, person: person.namespace },
+						caller,
+						undefined,
+						waitUntil,
+					),
 				),
 			);
 		},
@@ -368,7 +388,7 @@ describe("the core's spaces", () => {
 			// It may read the ask first: the reply itself is the last.
 			expect(person.seen.at(-1)).toBeUndefined();
 			expect(person.seen.length).toBeGreaterThan(0);
-		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined)));
+		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined, waitUntil)));
 	});
 
 	it.effect("reaches a store by the ref its upload addresses and tickets carry", () =>
@@ -391,6 +411,6 @@ describe("the core's spaces", () => {
 			expect(spaces.byRef("f".repeat(64))._tag).toBe("None");
 			expect(spaces.byRef("nonsense")._tag).toBe("None");
 			expect(asked.owner).toBe("ada");
-		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined))),
+		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined, waitUntil))),
 	);
 });
