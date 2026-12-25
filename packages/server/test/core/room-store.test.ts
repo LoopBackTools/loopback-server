@@ -25,6 +25,7 @@ import { holdRoomSocket, releaseRoomSocket } from "./room-clock.ts";
 import { HZ, listen, settled } from "./room-helpers.ts";
 import {
 	answerLeavingRooms,
+	cutStoreAt,
 	failNextRoomCall,
 	failNextRoomOpen,
 	failRoomBookkeeping,
@@ -1755,6 +1756,111 @@ describe("a thread's room as the thread moves", () => {
 
 		expect(roomEnds.length - from).toBe(100);
 		expect(answeredAfter).toBeLessThan(100);
+	}, 120_000);
+
+	describe.each<[string, "finish" | "remove", () => void]>([
+		["while it finishes its rooms", "finish", () => undefined],
+		["while it deletes them, still taking calls", "remove", () => undefined],
+		[
+			"while it deletes them and takes none",
+			"remove",
+			() => failNextRoomCall("remove", "remove", "remove"),
+		],
+	])("an erasure whose store is reset at its second room, %s", (_, end, prepare) => {
+		/** A store with three rooms, somebody in each, and what's left of them. */
+		const withRooms = async () => {
+			const { space, ada, stub } = fresh();
+			const rooms: Array<{ readonly askId: string; readonly socket: Entered }> = [];
+
+			for (const title of ["First", "Second", "Third"]) {
+				// oxlint-disable-next-line no-await-in-loop -- one room after another
+				const askId = await review(ada, { ...REVIEWING, title });
+				// oxlint-disable-next-line no-await-in-loop -- as above
+				rooms.push({ askId, socket: await adaEnters(ada, askId) });
+			}
+
+			const from = roomEnds.length;
+
+			return {
+				space,
+				stub,
+				ended: () => roomEnds.slice(from).filter((one) => one === end).length,
+				left: async () => ({
+					asks: await asksIn(stub),
+					documents: (await Promise.all(rooms.map(({ askId }) => heldIn(stub, askId)))).flat(),
+					open: (await Promise.all(rooms.map(({ socket }) => closedWithin(socket.closed)))).filter(
+						(code) => code === "open",
+					),
+				}),
+			};
+		};
+
+		// A finish is written before the next begins. Deletions are written a few dozen at a time, so the
+		// last ones may be done again, which finds nothing to delete.
+		const atMost = end === "finish" ? 3 : 4;
+
+		it("carries on by itself, and leaves nothing", async () => {
+			const { space, ended, left } = await withRooms();
+			prepare();
+			const cut = cutStoreAt(end, 1);
+			const erased = core().erase(space);
+			await cut.reached;
+			expect(cut.release()).toBe(1);
+
+			await erased;
+
+			expect(ended()).toBeGreaterThanOrEqual(3);
+			expect(ended()).toBeLessThanOrEqual(atMost);
+			expect(await left()).toEqual({ asks: 0, documents: [], open: [] });
+		});
+
+		it("isn't said to be done while it goes on being reset, and the next one carries it on", async () => {
+			const { space, stub, ended, left } = await withRooms();
+			prepare();
+			const cut = cutStoreAt(end, 1);
+
+			const first = await core()
+				.erase(space)
+				.then(
+					() => "erased",
+					() => "refused",
+				);
+
+			expect(cut.release()).toBeGreaterThan(1);
+			expect(first).toBe("refused");
+			expect(ended()).toBe(1);
+			expect(await asksIn(stub)).toBe(3);
+
+			await core().erase(space);
+
+			expect(ended()).toBeGreaterThanOrEqual(3);
+			expect(ended()).toBeLessThanOrEqual(atMost);
+			expect(await left()).toEqual({ asks: 0, documents: [], open: [] });
+		});
+	});
+
+	it("has most of many rooms' deletions behind it once its store is reset, and doesn't begin with the first again", async () => {
+		const { space, ada, stub } = fresh();
+		const many = 200;
+
+		for (let nth = 0; nth < many; nth += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one room after another
+			await adaEnters(ada, await review(ada, { ...REVIEWING, title: `Review ${nth}` }));
+		}
+
+		const from = roomEnds.length;
+		const removed = () => roomEnds.slice(from).filter((one) => one === "remove").length;
+		const cut = cutStoreAt("remove", many - 10);
+
+		await expect(core().erase(space)).rejects.toThrow();
+
+		cut.release();
+		expect(removed()).toBe(many - 10);
+
+		await core().erase(space);
+
+		expect(await asksIn(stub)).toBe(0);
+		expect(removed()).toBeLessThan(many + many / 2);
 	}, 120_000);
 
 	it("ends every room it can as the store is erased, though one can't be deleted, and that one as the erase is tried again", async () => {

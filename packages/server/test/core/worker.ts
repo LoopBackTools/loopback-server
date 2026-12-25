@@ -273,6 +273,46 @@ const failingRoomCall = (call: RoomCall): void => {
 	}
 };
 
+/** Where a person's store here is reset, if a test has it so: at which end of a room, after how many. */
+let storeCut: { readonly end: "finish" | "remove"; left: number; cuts: number } | undefined;
+
+/**
+ * Has the runtime reset a person's store that reaches for one more end of a room, of this kind, once
+ * `after` have run, and every one after it, until the test lets go: what a deploy that replaces its code
+ * does, or the platform to one that takes no calls for too long. The call it was answering breaks off,
+ * and the store starts anew over what it wrote. Answers when the first is reset, and what lets go, which
+ * answers how many were.
+ */
+export const cutStoreAt = (end: "finish" | "remove", after: number) => {
+	const cut = { end, left: after, cuts: 0 };
+	storeCut = cut;
+
+	return {
+		reached: until(() => cut.cuts > 0),
+		release: () => {
+			storeCut = undefined;
+
+			return cut.cuts;
+		},
+	};
+};
+
+/** Resets the store of `ctx` if a test has it cut off here. */
+const cuttingAt = (ctx: DurableObjectState, end: "finish" | "remove"): void => {
+	if (storeCut?.end !== end) {
+		return;
+	}
+
+	if (storeCut.left > 0) {
+		storeCut.left -= 1;
+
+		return;
+	}
+
+	storeCut.cuts += 1;
+	ctx.abort("Cut off by the test.");
+};
+
 /**
  * Whether a statement is one on the rooms' flags (`room_live`) that a person's store here fails while
  * a test has them fail: one that reads or writes them on the asks, as the rooms do, and no
@@ -358,11 +398,13 @@ export class Person extends CorePerson {
 		Object.assign(facets, {
 			get: (name: string, options: Parameters<DurableObjectFacets["get"]>[1]) => {
 				facetsReached.push(name);
+				cuttingAt(ctx, "finish");
 
 				return reach(name, options);
 			},
 			delete: (name: string) => {
 				failingRoomCall("remove");
+				cuttingAt(ctx, "remove");
 				roomEnds.push("remove");
 				remove(name);
 			},
