@@ -965,53 +965,54 @@ describe("removal", () => {
 		}),
 	);
 
+	// In each of the four below an answer's page of 100 is Bo's, and Bo is removed as it opens: the
+	// answer reads on past them to the one post still owed, Cy's, and says nothing more is.
+	it.live("reads on past the page a removal empties as it opens, to what is still owed", () =>
+		Effect.gen(function* () {
+			const { board, reviewer, last } = yield* owedByBo("removed-mid-read", CY);
+			const read = yield* removedMidRead(board, BO.id, readOn({ for: reviewer }));
+			expect([seqsOf(read), read.more, read.owed]).toEqual([[last], false, 1]);
+		}),
+	);
+
+	it.live("reads on so for an edge at revision 1 too", () =>
+		Effect.gen(function* () {
+			const { board, reviewer, last } = yield* owedByBo("removed-mid-read-r1", CY);
+			const read = yield* removedMidRead(board, BO.id, readOn({ for: reviewer }), 1);
+			expect([seqsOf(read), read.more]).toEqual([[last], false]);
+		}),
+	);
+
+	it.live("has a held wait's look read on past the page a removal empties as it opens", () =>
+		Effect.gen(function* () {
+			const { board, reviewer, last } = yield* owedByBo("removed-mid-look", CY);
+			const looked = yield* removedMidRead(board, BO.id, lookOn({ as: reviewer }));
+
+			expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([[last], false, 1]);
+		}),
+	);
+
 	it.live(
-		"reads a name's answer on past the page a removal empties as it opens, to what is still owed",
+		"has a task's result read on past the page a removal empties as it opens, and keeps what it answered",
 		() =>
 			Effect.gen(function* () {
-				// Each answer's page of 100 is Bo's, and Bo is removed as it opens: the answer reads on
-				// past them to the one post still owed, Cy's, and says nothing more is.
-				const reading = yield* owedByBo("removed-mid-read", CY);
-				const read = yield* removedMidRead(reading.board, BO.id, readOn({ for: reading.reviewer }));
-				expect([seqsOf(read), read.more, read.owed]).toEqual([[reading.last], false, 1]);
+				const { board, taskId, last } = yield* owedByBo("removed-mid-result", CY);
 
-				const atR1 = yield* owedByBo("removed-mid-read-r1", CY);
-				const readR1 = yield* removedMidRead(atR1.board, BO.id, readOn({ for: atR1.reviewer }), 1);
-				expect([seqsOf(readR1), readR1.more]).toEqual([[atR1.last], false]);
-
-				const waiting = yield* owedByBo("removed-mid-look", CY);
-
-				const looked = yield* removedMidRead(
-					waiting.board,
-					BO.id,
-					lookOn({ as: waiting.reviewer }),
-				);
-
-				expect([seqsOf(looked.page), looked.page.more, looked.page.owed]).toEqual([
-					[waiting.last],
-					false,
-					1,
-				]);
-
-				const tasked = yield* owedByBo("removed-mid-result", CY);
-				const { taskId } = tasked;
-
-				expect(yield* call(tasked.board, "checkWait", { taskId }, CheckedTask)).toEqual({
+				expect(yield* call(board, "checkWait", { taskId }, CheckedTask)).toEqual({
 					status: "completed",
 				});
 
-				const result = yield* removedMidRead(tasked.board, BO.id, resultOn({ taskId }));
-				expect([seqsOf(result), result?.more, result?.owed]).toEqual([[tasked.last], false, 1]);
+				const result = yield* removedMidRead(board, BO.id, resultOn({ taskId }));
+				expect([seqsOf(result), result?.more, result?.owed]).toEqual([[last], false, 1]);
 
 				// What it stored is what it answered, so a second fetch gives the same.
-				const again = yield* call(tasked.board, "waitResult", { taskId }, Schema.NullOr(Page));
+				const again = yield* call(board, "waitResult", { taskId }, Schema.NullOr(Page));
 				expect([seqsOf(again), again?.more, again?.receipt]).toEqual([
-					[tasked.last],
+					[last],
 					false,
 					result?.receipt,
 				]);
 			}),
-		60_000,
 	);
 
 	it.live(
