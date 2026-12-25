@@ -7,7 +7,7 @@
   its id was answered `not_found`, so an agent asked its person the same thing again. Its person, and their
   agents, are now refused with 404 `ask.unavailable`, on a read and on every move, and the thread stays as it
   is: it can't be shown right now, and is back with the later release. The refusal gives an agent its next
-  move, a task on the thread goes on working, and `search_asks` says when it passed one over. Anyone the
+  move, a call that was already waiting on the thread is told the same, a task on it goes on working, and `search_asks` says when it passed one over. Anyone the
   thread is shared with is told `not_found`, as before. The contract stays at revision 6, which doesn't
   declare the code: `ProblemCode` doesn't hold it, and `Problem.code` takes any text, as it did.
 

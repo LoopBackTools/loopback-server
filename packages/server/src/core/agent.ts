@@ -269,7 +269,8 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * reply for the retry, noted in one INFO line. A call still waiting once its budget, from when the
  * wait began, has run out answers that there is no reply yet, and the agent's next call rejoins the
  * ask. The ask was just opened or answered, so one that has vanished is a broken invariant, not an
- * error to report.
+ * error to report. One a later release wrote on while the call waited, as this server was taken back
+ * from it, is kept, and the call is told that it can't be shown now (`noAsk`).
  *
  * A wait whose edge named its call (`Wait.call`) also stops as soon as its caller cancels the call
  * on another request (`cancelCall`), and the space hands the reply over only to a call that hasn't
@@ -330,7 +331,13 @@ const replyTo = Effect.fnUntraced(
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
+					const waiter = yield* Effect.catchTag(
+						spaces.wait(caller.space, caller.actor.id, askId, turn, call),
+						"AskNotFound",
+						// An upgrade's refusal is its status alone: the store's own read says whether it keeps
+						// the ask and can't show it now.
+						(missing) => Effect.andThen(space.get(askId), Effect.fail(missing)),
+					);
 
 					for (;;) {
 						const left = until - Date.now();

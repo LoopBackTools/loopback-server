@@ -289,6 +289,48 @@ describe("the agent's operations, through the binding", () => {
 		});
 	});
 
+	it.each([
+		[
+			"socket dropped",
+			async (caller: Caller, askId: string) => {
+				await runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
+					for (const socket of state.getWebSockets(`wait:${askId}`)) {
+						socket.close(1012, "The store restarts.");
+					}
+				});
+			},
+		],
+		["store restarted", async () => abortAllDurableObjects()],
+	] as const)(
+		"tells a call that was waiting, its %s, that a later release wrote on its ask, which can't be shown now",
+		async (_how, reopens) => {
+			const caller = callerIn(crypto.randomUUID());
+			const asked = core().askQuestion(caller, colour, undefined, waiting(8000), undefined);
+			const askId = await openedIn(caller);
+			const store = personStub(caller.space, caller.actor.id);
+
+			await expect
+				.poll(() =>
+					runInDurableObject(
+						store,
+						(_object, state) => state.getWebSockets(`wait:${askId}`).length,
+					),
+				)
+				.toBe(1);
+
+			await runInDurableObject(store, (_object, state) => {
+				state.storage.sql.exec("UPDATE asks SET revision = 99 WHERE id = ?", askId);
+			});
+			await reopens(caller, askId);
+
+			expect(await asked).toMatchObject({
+				outcome: "refused",
+				status: 404,
+				code: "ask.unavailable",
+			});
+		},
+	);
+
 	it("carries a follow-up through to the decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().requestReview(caller, tagline, undefined, undefined, undefined);
