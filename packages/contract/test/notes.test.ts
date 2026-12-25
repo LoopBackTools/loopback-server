@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { foldNotes, mermaidFences, movesProblem, verdictProblem } from "../src/index.ts";
 import type { Block, Entry, NewNote, NoteMove, NoteReply, Reply } from "../src/index.ts";
+import { timed } from "./timed.ts";
 
 /**
  * Where every note of an ask stands, folded from its thread, never stored: the server checks
@@ -533,15 +534,17 @@ describe("verdictProblem", () => {
 				text: "this",
 			}));
 
-			const start = performance.now();
-			expect(
-				verdictProblem({ kind: "review", prompt: { title: "Pricing", ...shown } }, thread, {
-					outcome: "changes_requested",
-					version: 1,
-					notes,
-				}),
-			).toBeNull();
-			expect(performance.now() - start).toBeLessThan(1000);
+			const elapsed = timed(() =>
+				expect(
+					verdictProblem({ kind: "review", prompt: { title: "Pricing", ...shown } }, thread, {
+						outcome: "changes_requested",
+						version: 1,
+						notes,
+					}),
+				).toBeNull(),
+			);
+
+			expect(elapsed).toBeLessThan(1000);
 		},
 		60_000,
 	);

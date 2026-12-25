@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { anchorProblem, diffFiles, firstLine, headProblem, plainText } from "../src/index.ts";
 import type { Block, DiagramBlock, DiffBlock } from "../src/index.ts";
+import { timed } from "./timed.ts";
 
 /**
  * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person
@@ -489,13 +490,6 @@ describe("anchorProblem", () => {
 		).toBe("A note is on a quote, lines, a region or a spot: one of them.");
 	});
 });
-
-const timed = (work: () => void) => {
-	const start = performance.now();
-	work();
-
-	return performance.now() - start;
-};
 
 /**
  * A block may be as large as an ask: 256 KiB. Reading one is linear in its length, whatever an agent
