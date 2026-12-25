@@ -18,7 +18,7 @@ import type {
 import { Clock, Data, Effect, Exit, Option, Scope } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { askForAgents, sha256, taskCall } from "./domain/ask.ts";
-import { ERASING_MESSAGE } from "./domain/errors.ts";
+import { ASK_UNAVAILABLE, ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
 	AskClosed,
 	AskNotFound,
@@ -65,6 +65,8 @@ import {
 	describeClose,
 	describeReply,
 	describeSent,
+	HELD_BACK_NEXT,
+	heldBackAsk,
 	noReplyYet,
 	renderAsk,
 	renderSearch,
@@ -411,7 +413,10 @@ const replyTo = Effect.fnUntraced(
 		Effect.catchTag(effect, "CallerLeft", (left) =>
 			noteLeft(ask.id, left).pipe(Effect.as(notYet(tell, ask))),
 		),
-	Effect.catchTag("AskNotFound", Effect.die),
+	// One a later release wrote on while the call waited, as this one was taken back.
+	Effect.catchTag("AskNotFound", (missing) =>
+		missing.heldBack === undefined ? Effect.die(missing) : noAsk(missing),
+	),
 	// The store erased while the call waited, and unable to learn whose it is again.
 	Effect.catchTag("SpaceErasing", unauthorized),
 	// Paused while the call waited: a reply that came is kept for the same call made again.
@@ -930,8 +935,36 @@ const closedForChange = (closed: AskClosed) =>
 			)
 		: closedAsk();
 
-/** The refusal of a move on an ask the caller's space doesn't hold. */
-const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No ask "${askId}".`));
+/**
+ * An ask that isn't there, as an agent's call on it is refused; or one that is kept and can't be shown
+ * it now (`AskNotFound.heldBack`), which it is told, never that there is none, with its next move.
+ */
+const noAsk = (missing: AskNotFound): Effect.Effect<Missing> =>
+	Effect.succeed(
+		missing.heldBack === undefined
+			? {
+					outcome: "refused",
+					status: 404,
+					code: "not_found",
+					message: `No ask "${missing.askId}".`,
+				}
+			: {
+					outcome: "refused",
+					status: 404,
+					code: ASK_UNAVAILABLE,
+					message: heldBackAsk(missing.askId),
+					next: HELD_BACK_NEXT,
+				},
+	);
+
+/** A call refused for an ask it named that isn't there, or can't be shown now (`noAsk`). */
+interface Missing {
+	readonly outcome: "refused";
+	readonly status: 404;
+	readonly code: "not_found" | "ask.unavailable";
+	readonly message: string;
+	readonly next?: string;
+}
 
 /**
  * The agent's next move on an ask it opened. One on its own move hands the move back, and is
@@ -969,14 +1002,13 @@ export const updateAsk = Effect.fn("Agent.updateAsk")(
 
 		return yield* settle("update_ask", caller, ask, turn, move?.at ?? ask.updatedAt, wait);
 	},
-	(effect, _caller, input) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => noAsk(input.askId),
-			AskClosed: closedForChange,
-			ContentInvalid: invalid,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noAsk,
+		AskClosed: closedForChange,
+		ContentInvalid: invalid,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /** Closes an ask the agent opened, at once: whatever follows it hears the agent closed it. */
@@ -990,13 +1022,12 @@ export const closeAsk = Effect.fn("Agent.closeAsk")(
 
 		return done;
 	},
-	(effect, _caller, input) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => noAsk(input.askId),
-			AskClosed: closedAsk,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noAsk,
+		AskClosed: closedAsk,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /** How many asks an agent's search finds when it doesn't say. */
@@ -1022,7 +1053,7 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 		const { query, project, open, limit } = input;
 
 		// As an agent reads each ask, a hook's tool call left out, matched and counted as shown.
-		const { items, stopped } = yield* space.search({
+		const { items, stopped, heldBack } = yield* space.search({
 			query,
 			project,
 			open,
@@ -1033,7 +1064,7 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 		const found: Found = {
 			outcome: "found",
 			asks: items,
-			message: renderSearch(items, yield* today, stopped === true),
+			message: renderSearch(items, yield* today, stopped === true, heldBack === true),
 		};
 
 		return found;
@@ -1128,17 +1159,7 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 
 		return read;
 	},
-	(effect, _caller, input, _wait) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () =>
-				Effect.succeed<AskRead>({
-					outcome: "refused",
-					status: 404,
-					code: "not_found",
-					message: `No ask "${input.askId}".`,
-				}),
-			SpaceErasing: unauthorized,
-		}),
+	Effect.catchTags({ AskNotFound: noAsk, SpaceErasing: unauthorized }),
 );
 
 /** A task as its agent polls it, with the reply it completed with, as the agent receives it. */
@@ -1186,7 +1207,10 @@ const taskReplied = Effect.fnUntraced(function* (space: PersonClient, delivery: 
 	);
 });
 
-/** Runs a task request against the task's ask; an ask or turn the space does not hold is no task. */
+/**
+ * Runs a task request against the task's ask; an ask or turn the space does not hold is no task. One
+ * that is kept and can't be shown now works on, saying so: its reply waits for a call that can take it.
+ */
 const task = Effect.fnUntraced(
 	function* (
 		caller: Caller,
@@ -1211,13 +1235,28 @@ const task = Effect.fnUntraced(
 
 		return yield* taskView(taskId, state, pollMs, reply);
 	},
-	Effect.catchTags({
-		AskNotFound: () => Effect.succeed(null),
-		// A task's methods answer no refusal but "no such task", which is what a task in a store that
-		// can no longer be reached, its person's removal or the workspace's erasure under way, now is
-		// to its caller.
-		SpaceErasing: () => Effect.succeed(null),
-	}),
+	(effect, _caller, taskId, pollMs) =>
+		Effect.catchTags(effect, {
+			AskNotFound: ({ askId, heldBack }) =>
+				heldBack === undefined
+					? Effect.succeed(null)
+					: taskView(
+							taskId,
+							{
+								status: "working",
+								paused: heldBackAsk(askId),
+								createdAt: heldBack.createdAt,
+								lastUpdatedAt: heldBack.updatedAt,
+								reply: null,
+							},
+							pollMs,
+							null,
+						),
+			// A task's methods answer no refusal but "no such task", which is what a task in a store that
+			// can no longer be reached, its person's removal or the workspace's erasure under way, now is
+			// to its caller.
+			SpaceErasing: () => Effect.succeed(null),
+		}),
 );
 
 export const followTask = Effect.fn("Agent.followTask")(

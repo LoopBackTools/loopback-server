@@ -31,7 +31,7 @@ import type {
 	Snapshot,
 } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
-import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
+import { ASK_UNAVAILABLE, AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import { CORE_EVENTS_PATH } from "../rpc/types.ts";
@@ -79,6 +79,21 @@ export const refusal = <Status extends number>(
 ): Refusal<Status> => answer(status, problem(code, message));
 
 const notFound = (message: string) => Effect.succeed(refusal(404, "not_found", message));
+
+/**
+ * A thread that isn't there, as far as the caller may know; or one that is kept and can't be shown
+ * them now, as it holds something from a later release than this one (`AskNotFound.heldBack`).
+ */
+const noThread = ({ askId, heldBack }: AskNotFound) =>
+	Effect.succeed(
+		heldBack === undefined
+			? refusal(404, "not_found", `No thread ${askId}.`)
+			: answer(404, {
+					code: ASK_UNAVAILABLE,
+					message:
+						"This thread can't be shown right now: it holds something from a later release of Loopback. It is kept as it is, and comes back with that release.",
+				}),
+	);
 
 /**
  * An upload that isn't there, answered as the edge answers one for a workspace with no core
@@ -378,13 +393,12 @@ export const issueRoomTicket = Effect.fn("Inbox.issueRoomTicket")(
 
 		return issuedAnswer(issued);
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskClosed: () =>
-				Effect.succeed(refusal(409, "ask.closed", "This thread is closed, so it has no room.")),
-			SpaceErasing: unauthorized,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskClosed: () =>
+			Effect.succeed(refusal(409, "ask.closed", "This thread is closed, so it has no room.")),
+		SpaceErasing: unauthorized,
+	}),
 );
 
 /**
@@ -472,11 +486,10 @@ export const read = Effect.fn("Inbox.read")(
 				: yield* holder.store.get(id, caller.actor.id),
 		);
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			SpaceErasing: unauthorized,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		SpaceErasing: unauthorized,
+	}),
 );
 
 /**
@@ -495,29 +508,28 @@ export const reply = Effect.fn("Inbox.reply")(
 				: yield* holder.store.reply(id, given, caller.actor),
 		);
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskClosed: () =>
-				Effect.succeed(refusal(409, "ask.closed", "This thread has already been answered.")),
-			NotYourTurn: () =>
-				Effect.succeed(
-					refusal(409, "ask.agent_turn", "The agent owes an answer before you can reply."),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskClosed: () =>
+			Effect.succeed(refusal(409, "ask.closed", "This thread has already been answered.")),
+		NotYourTurn: () =>
+			Effect.succeed(
+				refusal(409, "ask.agent_turn", "The agent owes an answer before you can reply."),
+			),
+		AskChanged: () =>
+			Effect.succeed(
+				refusal(
+					409,
+					"ask.changed",
+					"This thread changed while you were answering. Read it again and answer what it asks now.",
 				),
-			AskChanged: () =>
-				Effect.succeed(
-					refusal(
-						409,
-						"ask.changed",
-						"This thread changed while you were answering. Read it again and answer what it asks now.",
-					),
-				),
-			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
-			ReplyTooLarge: (error) => Effect.succeed(refusal(422, "reply.too_large", error.reason)),
-			AskDenied: (error) => Effect.succeed(refusal(403, "ask.denied", DENIED[error.action])),
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+			),
+		ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
+		ReplyTooLarge: (error) => Effect.succeed(refusal(422, "reply.too_large", error.reason)),
+		AskDenied: (error) => Effect.succeed(refusal(403, "ask.denied", DENIED[error.action])),
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /**
@@ -531,16 +543,15 @@ export const snooze = Effect.fn("Inbox.snooze")(
 
 		return answer(200, yield* marking(caller, holder, id, { snooze: until }));
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskClosed: () =>
-				Effect.succeed(refusal(409, "ask.closed", "Only an open thread can be snoozed.")),
-			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
-			AskOpen: never,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskClosed: () =>
+			Effect.succeed(refusal(409, "ask.closed", "Only an open thread can be snoozed.")),
+		SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
+		AskOpen: never,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /** The caller wakes an ask they snoozed. */
@@ -550,15 +561,14 @@ export const wake = Effect.fn("Inbox.wake")(
 
 		return answer(200, yield* marking(caller, holder, id, "wake"));
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskClosed: never,
-			AskOpen: never,
-			SnoozeInvalid: never,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskClosed: never,
+		AskOpen: never,
+		SnoozeInvalid: never,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /**
@@ -571,16 +581,15 @@ export const archive = Effect.fn("Inbox.archive")(
 
 		return answer(200, yield* marking(caller, holder, id, "archive"));
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskOpen: () =>
-				Effect.succeed(refusal(409, "ask.open", "Only a closed thread can be archived.")),
-			AskClosed: never,
-			SnoozeInvalid: never,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskOpen: () =>
+			Effect.succeed(refusal(409, "ask.open", "Only a closed thread can be archived.")),
+		AskClosed: never,
+		SnoozeInvalid: never,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /** The caller unarchives an ask they archived. */
@@ -590,15 +599,14 @@ export const unarchive = Effect.fn("Inbox.unarchive")(
 
 		return answer(200, yield* marking(caller, holder, id, "unarchive"));
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			AskClosed: never,
-			AskOpen: never,
-			SnoozeInvalid: never,
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		AskClosed: never,
+		AskOpen: never,
+		SnoozeInvalid: never,
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /**
@@ -704,21 +712,20 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 
 		return answer(200, yield* own.setAudience(id, audience, caller.actor, recent, epochs));
 	},
-	(effect, _caller, id) =>
-		Effect.catchTags(effect, {
-			AskNotFound: () => notFound(`No thread ${id}.`),
-			SignInStale: () => Effect.succeed(reauthenticate("change who may decide this thread")),
-			HookUndecidable: () =>
-				Effect.succeed(
-					refusal(
-						422,
-						"audience.hook_undecidable",
-						"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
-					),
+	Effect.catchTags({
+		AskNotFound: noThread,
+		SignInStale: () => Effect.succeed(reauthenticate("change who may decide this thread")),
+		HookUndecidable: () =>
+			Effect.succeed(
+				refusal(
+					422,
+					"audience.hook_undecidable",
+					"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
 				),
-			SpaceErasing: unauthorized,
-			SpacePaused: paused,
-		}),
+			),
+		SpaceErasing: unauthorized,
+		SpacePaused: paused,
+	}),
 );
 
 /** The workspace's store, read by the caller. */

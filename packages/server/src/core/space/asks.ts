@@ -34,15 +34,20 @@ import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
 
+/** The ask, as the call's reader is shown it, or why they aren't: `AskNotFound`, which says which. */
 export const findAsk = Effect.fnUntraced(function* (askId: string) {
 	const store = yield* AskStore;
 	const found = yield* store.find(askId);
 
-	if (Option.isNone(found)) {
-		return yield* new AskNotFound({ askId });
+	if (Option.isSome(found)) {
+		return found.value;
 	}
 
-	return found.value;
+	const heldBack = yield* store.heldBack(askId);
+
+	return yield* new AskNotFound(
+		Option.isSome(heldBack) ? { askId, heldBack: heldBack.value } : { askId },
+	);
 });
 
 /** Whether an older edge's plain poll of the ask's task holds a lease on it past `at` (`Leases`). */

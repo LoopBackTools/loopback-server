@@ -402,7 +402,13 @@ logic changes as well as shapes. A tab only has to read the messages.
   can't see is never one that would have carried a reason it knows.
 - Reading decodes a row at its revision, and, once a later revision exists, upgrades an older one.
 - **A row newer than the code reading it** (after a rollback) is left out of every list and found by
-  no lookup, so no operation can rewrite it. It comes back when the code that wrote it does.
+  no lookup, so no operation can rewrite it. It comes back when the code that wrote it does. An ask of
+  that kind is never said not to exist to the person whose store holds it, nor to their agents: named by
+  its id, it is refused with 404 `ask.unavailable`, which says that it can't be shown right now, and so is
+  every move on it. An agent is told its next move with it, a task on it goes on working, and a search that
+  passed one over says so. Anyone it is shared with is told there is none, as who it is shared with is
+  written in the later release's words. Revision 6 was frozen without that code, so nothing generated from
+  it names it; whoever reads a refusal takes a code they don't know as one they can't name.
 - **A row that doesn't decode is passed over the same way, and logged,** never handed on. An ask
   whose thread holds an entry that doesn't decode is left out of lists, and an operation on it
   fails. A page reads on past a row it passes over, as past one its reader may not see, examining

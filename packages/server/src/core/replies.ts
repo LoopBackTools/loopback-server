@@ -1224,10 +1224,37 @@ const STOPPED = "as far as one search reads, from the newest";
 
 /**
  * What `search_asks` answers (docs/agent-tools.md, "Recall"): how many asks it found, then one line
- * for each, in the order found, and, when it `stopped` as far as a search reads, that it did. Dates
- * are short, and read against `now`.
+ * for each, in the order found, and, when it `stopped` as far as a search reads, that it did. One it
+ * passed over that can't be shown now (`heldBack`) is told of last, so an agent never takes it for one
+ * that isn't there. Dates are short, and read against `now`.
  */
-export const renderSearch = (asks: ReadonlyArray<Ask>, now: string, stopped = false): string =>
+export const renderSearch = (
+	asks: ReadonlyArray<Ask>,
+	now: string,
+	stopped = false,
+	heldBack = false,
+): string =>
+	heldBack ? `${listing(asks, now, stopped)}\n${ALSO_HELD_BACK}` : listing(asks, now, stopped);
+
+/** Why an ask that is kept can't be shown now, as an agent is told it. */
+const HELD_BACK = "holds something from a later release of Loopback than the one answering";
+
+/** What a search says of the asks it passed over. */
+const ALSO_HELD_BACK = `At least one more that may match can't be shown right now: it ${HELD_BACK}. It is kept, and shown again once that release is back.`;
+
+/**
+ * What an agent does now that an ask it named can't be shown, as its refusal says it: the contract
+ * this server speaks doesn't declare the code, so an edge would word the move for it as asking the
+ * person again.
+ */
+export const HELD_BACK_NEXT = "Carry on without it for now, and make the same call again later.";
+
+/** What an agent is told of an ask it names that is kept and can't be shown now. */
+export const heldBackAsk = (askId: string): string =>
+	`Ask "${askId}" can't be shown right now: it ${HELD_BACK}. It is kept as it is, and shown again once that release is back.`;
+
+/** What a search found, as its lines (`renderSearch`). */
+const listing = (asks: ReadonlyArray<Ask>, now: string, stopped: boolean): string =>
 	asks.length === 0
 		? stopped
 			? `No asks match ${STOPPED}.`

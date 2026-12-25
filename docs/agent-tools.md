@@ -981,8 +981,10 @@ field's value, would otherwise decode every one. Measured on a local store of 20
 with a turn each (2026-11-26): about 0.3 s and 120,000 rows read for a word in none, or part of
 many words; 0.3 s and 6,000 rows for one stopped at 1,000 decodes. Past either bound it stops: the
 inbox's page carries on from there by its cursor (`nextBefore`), and `search_asks` says so ("No asks
-match as far as one search reads, from the newest."). A search by words pages by cursor too, from
-the oldest ask its last page kept. An index can come later, from outside, if people use search: nothing on an ask's path
+match as far as one search reads, from the newest."). A search that passed over an ask it can't show
+right now, as a later release wrote on it, says so on a line of its own, last
+([Versioned messages](versioned-messages.md), "A row newer than the code reading it"). A search by words
+pages by cursor too, from the oldest ask its last page kept. An index can come later, from outside, if people use search: nothing on an ask's path
 changes for it.
 
 The FTS5 table search kept until this release (`ask_text`) is left unwritten and dropped a release

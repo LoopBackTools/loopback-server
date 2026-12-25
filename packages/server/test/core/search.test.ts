@@ -901,7 +901,9 @@ describe("searching", () => {
 			const lines = await meter(caller, () => search(caller, { ...input, limit: 10 }));
 
 			const read = lines.filter((line) =>
-				/^\s*SELECT\b[\s\S]*\bFROM asks\s+WHERE revision\b/.test(line.sql),
+				/^\s*SELECT\b[\s\S]*\bFROM asks\b[\s\S]*\bORDER BY COALESCE\(closed_at, updated_at\)/.test(
+					line.sql,
+				),
 			);
 
 			expect(read).toHaveLength(1);

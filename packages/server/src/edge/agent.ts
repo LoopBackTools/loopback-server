@@ -160,6 +160,17 @@ const waited = (
 			} as const);
 
 /**
+ * A call the core refused: a code of the contract's, or the one it refuses an ask with that a later
+ * release wrote on, which the contract's next revision declares; and the agent's next move, where the
+ * core words it.
+ */
+interface RefusedCall {
+	readonly code: ProblemCode | "ask.unavailable";
+	readonly message: string;
+	readonly next?: string;
+}
+
+/**
  * A refusal, as the surface the call came through answers it: on MCP as the JSON an agent reads
  * (`agentRefusal`), as text, which the tool's result marks an error, and over HTTP its problem. Any call that reaches
  * the person's own store may be refused 401, once it can no longer be reached: their removal from the
@@ -168,14 +179,14 @@ const waited = (
 const refusal = <S extends 401 | 404 | 409 | 422>(
 	agent: AgentCaller,
 	status: S,
-	refused: { readonly code: ProblemCode; readonly message: string },
+	refused: RefusedCall,
 ) =>
 	agent.surface === "mcp"
 		? ({ status, contentType: "text/plain", body: agentRefusal(refused) } as const)
 		: ({
 				status,
 				contentType: "application/json",
-				body: problem(refused.code, refused.message),
+				body: { code: refused.code, message: refused.message },
 			} as const);
 
 /** The status of a limit on how much is done, which says when to try again (RFC 6585, section 4). */
@@ -335,7 +346,7 @@ const askedInTerminal = (reason: string) =>
 const unanswered = <S extends 401 | 422>(
 	agent: AgentCaller,
 	status: S,
-	refused: { readonly code: ProblemCode; readonly message: string },
+	refused: RefusedCall,
 	quiet: string,
 ) => (agent.surface === "mcp" ? hookText(quiet) : refusal(agent, status, refused));
 

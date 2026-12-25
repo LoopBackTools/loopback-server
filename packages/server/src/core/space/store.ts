@@ -34,8 +34,8 @@ import type { SocketEnd } from "../domain/ends.ts";
 import { newId } from "../domain/ids.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
-import { visible } from "../domain/reader.ts";
-import type { Reader, StoreOwner } from "../domain/reader.ts";
+import type { HeldBack } from "../domain/errors.ts";
+import { Reader, StoreOwner, visible } from "../domain/reader.ts";
 import {
 	findsAll,
 	mayHoldAll,
@@ -321,12 +321,15 @@ export interface Revision {
 
 /**
  * A page of asks, and where the next one starts, if one does: a cursor (`cursorOf`, when each last
- * changed and its id). `stopped` when a search read as far as it reads before the page was full.
+ * changed and its id). `stopped` when a search read as far as it reads before the page was full, and
+ * `heldBack` when it passed over an ask it may have found that is kept and that this code can't read
+ * (`AskStore.heldBack`).
  */
 export interface RecordPage {
 	readonly records: Array<AskRecord>;
 	readonly nextBefore: string | null;
 	readonly stopped: boolean;
+	readonly heldBack: boolean;
 }
 
 /**
@@ -398,6 +401,14 @@ export class AskStore extends Context.Service<
 		readonly find: (
 			id: string,
 		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
+		/**
+		 * When the ask with this id was opened and last changed, if it is kept and a later release
+		 * wrote on it what this code can't read. Who it is shared with is written in that release's
+		 * words, so only the store's own person is told.
+		 */
+		readonly heldBack: (
+			id: string,
+		) => Effect.Effect<Option.Option<HeldBack>, never, Reader | StoreOwner>;
 		/**
 		 * The asks with these ids that the reader may see, leaving out any this code can't read. The
 		 * ids travel as one parameter, so as many may be named as a page holds.
@@ -794,6 +805,13 @@ export class AskStore extends Context.Service<
 			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, SqlError.SqlError>) =>
 				statement.pipe(stored, Effect.flatMap(readable));
 
+			/** Whether the reader is the store's own person: no one is, in the workspace's store. */
+			const readsOwn = Effect.gen(function* () {
+				const { person } = yield* StoreOwner;
+
+				return (yield* Reader).id === person;
+			});
+
 			/** The ask with this id as stored, whoever reads it. */
 			const askById = (id: string) =>
 				asks(sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`);
@@ -839,19 +857,35 @@ export class AskStore extends Context.Service<
 
 			/**
 			 * The records among `rows` this code can read and the reader may see, open or closed as the
-			 * search asked.
+			 * search asked, and whether any of the others is held back from them (`heldBack`).
 			 */
-			const matching = (rows: ReadonlyArray<AskRow>, open: boolean | undefined) =>
-				Effect.flatMap(readable(rows), (records) =>
-					seen(
-						open === undefined
-							? records
-							: records.filter((record) => (record.status !== "closed") === open),
-					),
+			const matching = Effect.fnUntraced(function* (
+				rows: ReadonlyArray<AskRow>,
+				open: boolean | undefined,
+			) {
+				const wanted = rows.filter(
+					(row) => open === undefined || (row.status !== "closed") === open,
 				);
+
+				const ours = wanted.filter((row) => row.revision <= REVISION);
+
+				return {
+					shown: yield* seen(yield* readable(ours)),
+					heldBack: ours.length < wanted.length && (yield* readsOwn),
+				};
+			});
 
 			return AskStore.of({
 				find: (id) => firstSeen(askById(id)),
+
+				heldBack: Effect.fnUntraced(function* (id) {
+					const [times] = yield* sql<HeldBack>`
+						SELECT created_at AS createdAt, updated_at AS updatedAt FROM asks
+						WHERE id = ${id} AND revision > ${REVISION}
+					`.pipe(stored);
+
+					return times !== undefined && (yield* readsOwn) ? Option.some(times) : Option.none();
+				}),
 
 				findMany: (ids) =>
 					ids.length === 0
@@ -1422,13 +1456,13 @@ export class AskStore extends Context.Service<
 					/**
 					 * Up to `take` asks before `until` (`changedPosition`), newest first by when each last
 					 * changed, then by id, read down `asks_by_changed`, so a page costs about a page of
-					 * rows, whatever the space holds; of `project` alone, when `narrowed`.
+					 * rows, whatever the space holds; of `project` alone, when `narrowed`. Those a later
+					 * release wrote on are among them, so a search can say that it passed them over.
 					 */
 					const newest = (until: Position | undefined, take: number, narrowed: boolean) =>
 						sql<AskRow>`
 							SELECT ${columns} FROM asks
-							WHERE revision <= ${REVISION}
-								AND ${narrowed ? inProject(project) : sql.literal("1")}
+							WHERE ${narrowed ? inProject(project) : sql.literal("1")}
 								AND ${wanted}
 								AND ${
 									until === undefined
@@ -1447,9 +1481,11 @@ export class AskStore extends Context.Service<
 						const rows = yield* newest(after, limit + 1, true);
 						const page = rows.slice(0, limit);
 						const last = page.at(-1);
+						const matched = yield* matching(page, open);
 
 						return {
-							records: (yield* matching(page, open)).map(shown),
+							records: matched.shown.map(shown),
+							heldBack: matched.heldBack,
 							// Counted before any is left out, as a closed page's is.
 							nextBefore:
 								rows.length > limit && last !== undefined ? cursorOf(changedPosition(last)) : null,
@@ -1459,7 +1495,7 @@ export class AskStore extends Context.Service<
 
 					// Words that hold nothing to look for match nothing: nothing is read.
 					if (terms.size === 0) {
-						return { records: [], nextBefore: null, stopped: false };
+						return { records: [], nextBefore: null, stopped: false, heldBack: false };
 					}
 
 					const found: Array<AskRecord> = [];
@@ -1467,6 +1503,7 @@ export class AskStore extends Context.Service<
 					let until = after;
 					let scanned = 0;
 					let decoded = 0;
+					let heldBack = false;
 
 					// The project is matched as each ask is read, so every row read counts toward the bound.
 					while (scanned < SEARCH_READS_AT_MOST) {
@@ -1475,7 +1512,7 @@ export class AskStore extends Context.Service<
 						const last = rows.at(-1);
 
 						if (last === undefined) {
-							return { records: found, nextBefore: null, stopped: false };
+							return { records: found, nextBefore: null, stopped: false, heldBack };
 						}
 
 						scanned += rows.length;
@@ -1494,9 +1531,10 @@ export class AskStore extends Context.Service<
 							),
 						);
 
-						const records = yield* matching(candidates, open);
+						const matched = yield* matching(candidates, open);
+						heldBack ||= matched.heldBack;
 
-						for (const record of records) {
+						for (const record of matched.shown) {
 							decoded += 1;
 							const turns = threadOf(written.get(record.id) ?? []);
 
@@ -1523,6 +1561,7 @@ export class AskStore extends Context.Service<
 									records: found,
 									nextBefore: cursorOf(changedPosition(record)),
 									stopped: false,
+									heldBack,
 								};
 							}
 
@@ -1532,12 +1571,13 @@ export class AskStore extends Context.Service<
 									records: found,
 									nextBefore: cursorOf(changedPosition(record)),
 									stopped: true,
+									heldBack,
 								};
 							}
 						}
 
 						if (rows.length < take) {
-							return { records: found, nextBefore: null, stopped: false };
+							return { records: found, nextBefore: null, stopped: false, heldBack };
 						}
 					}
 
@@ -1546,6 +1586,7 @@ export class AskStore extends Context.Service<
 						records: found,
 						nextBefore: until === undefined ? null : cursorOf(until),
 						stopped: true,
+						heldBack,
 					};
 				}),
 

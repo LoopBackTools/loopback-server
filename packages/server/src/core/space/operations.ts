@@ -1066,11 +1066,17 @@ export const snapshot = <R>(
 		return boundedSnapshot(opened, recent);
 	});
 
+/** A page a search found, and what it says of its reading (`RecordPage`). */
+interface SearchedPage extends AskPage {
+	readonly stopped?: true;
+	readonly heldBack?: true;
+}
+
 /**
  * Asks found by a search (`SearchRequest`), the newest first, by when each last changed, with where
- * the next page starts: by words, those holding every one of them; and whether it `stopped` as far as
- * a search reads. Each is
- * stamped with what the call's reader may do with it: with their own marks when `reader` names them,
+ * the next page starts: by words, those holding every one of them; whether it `stopped` as far as
+ * a search reads; and whether it passed over one that can't be shown the reader now (`heldBack`).
+ * Each is stamped with what the call's reader may do with it: with their own marks when `reader` names them,
  * and the asks they archived among them; or with no one's, as an agent searches. What the inbox's
  * search and an agent's both run.
  */
@@ -1079,12 +1085,12 @@ export const search = Effect.fn("Space.search")(function* (
 	reader?: string,
 ) {
 	const store = yield* AskStore;
-	const { records, nextBefore, stopped } = yield* store.search(request);
+	const { records, nextBefore, stopped, heldBack } = yield* store.search(request);
 	const items = yield* views(records, reader);
 	const paged: AskPage = nextBefore === null ? { items } : { items, nextBefore };
-	const found: AskPage & { readonly stopped?: true } = stopped ? { ...paged, stopped } : paged;
+	const read: SearchedPage = stopped ? { ...paged, stopped } : paged;
 
-	return found;
+	return heldBack ? { ...read, heldBack } : read;
 });
 
 /** Issues a single-use ticket to upload one image or video. */

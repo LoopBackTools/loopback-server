@@ -1,10 +1,28 @@
 import { Schema } from "effect";
 import { Pause } from "./pause.ts";
 
-/** No ask with this id in the space. */
+/**
+ * No ask with this id in the space, as far as the caller is shown: `heldBack` says it is kept, and
+ * that they may see it, but that it holds something from a later release than this code reads, as
+ * after a deployment is taken back to an earlier one, with when it was opened and last changed.
+ * Whoever may not see it is told nothing of it.
+ */
 export class AskNotFound extends Schema.TaggedError<AskNotFound>()("AskNotFound", {
 	askId: Schema.String,
+	heldBack: Schema.optionalKey(
+		Schema.Struct({ createdAt: Schema.String, updatedAt: Schema.String }),
+	),
 }) {}
+
+/** When an ask that is kept and can't be shown (`AskNotFound.heldBack`) was opened and last changed. */
+export type HeldBack = NonNullable<AskNotFound["heldBack"]>;
+
+/**
+ * What an ask that is kept and can't be shown is refused with, in place of `not_found`, by whatever
+ * reads it or moves it, changing nothing. The contract's next revision declares it, and this one's was
+ * frozen without it: whoever reads a refusal takes a code they don't know as one they can't name.
+ */
+export const ASK_UNAVAILABLE = "ask.unavailable";
 
 /**
  * The ask has already been closed: by the person's reply, or by the agent's close. Its kind, and who

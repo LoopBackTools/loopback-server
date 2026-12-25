@@ -563,7 +563,9 @@ export type AskRead =
 	| {
 			readonly outcome: "refused";
 			readonly status: 404;
-			readonly code: "not_found";
+			readonly code: "not_found" | "ask.unavailable";
+			/** What the agent does now, where the core words it: the code's own, as its edge has it, when absent. */
+			readonly next?: string;
 			readonly message: string;
 	  }
 	| AgentUnauthorized;
@@ -609,13 +611,17 @@ export type AskOutcome =
 	| ({ readonly outcome: "done"; readonly message: string } & AskNamed)
 	/**
 	 * The space would not take it, and says why, with the status and problem code the contract
-	 * answers a refused agent operation with: 404 for no such ask, 409 for an ask that is closed, 422
-	 * for content that doesn't fit; and 401 when the person's store can no longer be reached.
+	 * answers a refused agent operation with: 404 for no such ask, or, as `ask.unavailable`, for one
+	 * that is kept and can't be shown now, as it holds something from a later release than the core's;
+	 * 409 for an ask that is closed, 422 for content that doesn't fit; and 401 when the person's store
+	 * can no longer be reached.
 	 */
 	| {
 			readonly outcome: "refused";
 			readonly status: 404 | 409 | 422;
-			readonly code: "not_found" | "ask.closed" | "content.invalid";
+			readonly code: "not_found" | "ask.unavailable" | "ask.closed" | "content.invalid";
+			/** What the agent does now, where the core words it: the code's own, as its edge has it, when absent. */
+			readonly next?: string;
 			readonly message: string;
 	  }
 	| AgentUnauthorized
