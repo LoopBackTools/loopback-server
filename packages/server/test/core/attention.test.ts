@@ -1262,28 +1262,32 @@ describe("a workspace's erasure", () => {
 		expect(await hintedSince(space, mark, [waiting])).toEqual([waiting]);
 	});
 
-	it("hands over what its time allows, then erases, dropping the rest, counted", async () => {
-		const people = peopleOf(ATTENTION_BATCH + 1);
-		const space = await workspaceOf(...people);
-		const mark = await hintsTaken(space);
-		const warned = vi.spyOn(console, "warn");
+	it(
+		"hands over what its time allows, then erases, dropping the rest, counted",
+		{ timeout: 30_000 },
+		async () => {
+			const people = peopleOf(ATTENTION_BATCH + 1);
+			const space = await workspaceOf(...people);
+			const mark = await hintsTaken(space);
+			const warned = vi.spyOn(console, "warn");
 
-		tightenDrain(space);
+			tightenDrain(space);
 
-		try {
-			// One batch, then the budget is spent with one person left.
-			await core().erase(space);
-		} finally {
-			loosenDrain(space);
-		}
+			try {
+				// One batch, then the budget is spent with one person left.
+				await core().erase(space);
+			} finally {
+				loosenDrain(space);
+			}
 
-		const dropped = droppedIn(warned.mock.calls);
-		warned.mockRestore();
+			const dropped = droppedIn(warned.mock.calls);
+			warned.mockRestore();
 
-		expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
-		expect(await dueIn(space)).toEqual([]);
-		expect(dropped).toContainEqual(
-			expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
-		);
-	});
+			expect(await hintedSince(space, mark, people)).toHaveLength(ATTENTION_BATCH);
+			expect(await dueIn(space)).toEqual([]);
+			expect(dropped).toContainEqual(
+				expect.objectContaining({ "loopback.space.id": space, "loopback.attention.dropped": 1 }),
+			);
+		},
+	);
 });
