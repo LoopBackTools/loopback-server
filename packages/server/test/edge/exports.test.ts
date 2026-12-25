@@ -197,7 +197,7 @@ describe("the reader of a request's body", () => {
 	});
 });
 
-describe("what a store runs in", () => {
+describe("where a store is made, and what it runs in", () => {
 	it("is published at `/runtime`, alone, so a Durable Object that imports it takes nothing else", async () => {
 		expect(manifest.exports["./runtime"]).toBe("./src/runtime.ts");
 		expect(manifest.publishConfig.exports["./runtime"]).toEqual({
@@ -205,8 +205,13 @@ describe("what a store runs in", () => {
 			default: "./dist/src/runtime.js",
 		});
 		expect(Object.keys(await import("../../src/runtime.ts")).toSorted()).toEqual([
+			"LOCATION_RULE",
+			"STORE_LOCATIONS",
 			"STUCK_REASON",
 			"StoreRuntime",
+			"isStoreLocation",
+			"locationOf",
+			"storeStub",
 		]);
 	});
 });

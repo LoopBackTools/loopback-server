@@ -40,7 +40,7 @@ reaches the core only through `rpc/`, and the core knows nothing of the edge or 
 | `@loopbacktools/server/names`     | any Worker       | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                               |
 | `@loopbacktools/server/release`   | Node             | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                           |
 | `@loopbacktools/server/restart`   | any Worker       | How a store meets newer code, and how each call to one is made (`buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, `alarmTime`, and the types `Calling` and `Running`), for the server's stores and Messages'.           |
-| `@loopbacktools/server/runtime`   | any Worker       | `StoreRuntime`: what a store runs in, and how it is emptied, or does something while it takes no calls (see "How a store is emptied"), for the server's stores and Messages'.                                                                                                                                               |
+| `@loopbacktools/server/runtime`   | any Worker       | Where a store is made (`storeStub`, `locationOf`, `LOCATION_RULE`), what it runs in, and how it is emptied (`StoreRuntime`, see "How a store is emptied"), for the server's stores and Messages'.                                                                                                                           |
 | `@loopbacktools/server/sockets`   | any Worker       | `answerClose`: how a Durable Object's `webSocketClose` answers a socket's Close with one of its own (RFC 6455, section 5.5.1), with the client's code where it may be sent back and 1000 where it may not (section 7.4.1), for the server's stores and rooms, Messages' boards and Connect's stores. It imports nothing.    |
 | `@loopbacktools/server/composite` | any Worker, Node | The joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. A Worker needs the flag `webcrypto_modern_algorithms`, and Node 24.7 or later; anywhere else it answers `"unsupported"`. |
 
@@ -110,7 +110,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
 - **Location.** Every store is made with the core's `LOOPBACK_STORE_LOCATION` as its location hint
   (`locationOf`, `storeStub`): a store's place is chosen when it is made, and the core can't learn
   where its workspace's store went, so the hint is the deployment's, which may set it per
-  workspace. Unset, no hint is given.
+  workspace. Unset, no hint is given. Messages' boards and directories are made the same way, by the
+  same setting ([Messages](messages.md), "The package").
 - **The envelope.** Every call to a store carries a `CallEnvelope`: the code's version, the reader
   (`Me`), and the store it was meant for (`StoreName`). A person's store learns whose it is from its
   person's first call of their own: it registers the person with the workspace's store (`register`,

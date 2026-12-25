@@ -1,8 +1,12 @@
 import type { ManagedRuntime } from "effect";
 
 /**
- * What a store runs in, and how it is emptied, for every product's stores: the inbox's spaces and
- * people's stores, and Messages' boards and directories.
+ * Where a store is made, what it runs in, and how it is emptied, for every product's stores: the
+ * inbox's spaces and people's stores, and Messages' boards and directories.
+ *
+ * A store is made near where it is first reached from, unless whoever reaches it says otherwise, and
+ * it never moves. So everything that reaches a store by its name does so through `storeStub`, with the
+ * deployment's location (`locationOf`): the first call that doesn't leaves the store where it fell.
  *
  * A store's services are built once, and everything it does runs in them (`current`). Emptying it
  * ends them, deletes its storage and builds them afresh, and what makes that hard is the platform's
@@ -18,6 +22,77 @@ import type { ManagedRuntime } from "effect";
  *
  * It knows Effect and nothing else, so it loads in any of them.
  */
+
+/**
+ * Every place a store can be asked to be made near, as a deployment names one in its
+ * `LOOPBACK_STORE_LOCATION`: the inbox's core and Messages' each refuse any other, which stops every
+ * store. Published, so a deployment that chooses where each workspace's stores go offers only these.
+ */
+export const STORE_LOCATIONS = [
+	"wnam",
+	"enam",
+	"sam",
+	"weur",
+	"eeur",
+	"apac",
+	"apac-ne",
+	"apac-se",
+	"oc",
+	"afr",
+	"me",
+] as const satisfies ReadonlyArray<DurableObjectLocationHint>;
+
+/** A place a store can be made near: one of `STORE_LOCATIONS`. */
+export type StoreLocation = (typeof STORE_LOCATIONS)[number];
+
+/** Whether a value is a place a store can be made near, exactly as `STORE_LOCATIONS` names it. */
+export const isStoreLocation = (value: unknown): value is StoreLocation =>
+	STORE_LOCATIONS.some((location) => location === value);
+
+/**
+ * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
+ * which it may set per workspace. A store's place is chosen when it is made, and the core can't
+ * learn where that was, so the hint is the deployment's. Unset or empty, no hint is given. A value
+ * that is no location throws, saying what it must be.
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
+export const locationOf = (env: unknown): StoreLocation | undefined => {
+	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
+	// bindings and settings; the setting is read as unknown and checked below.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no location, where reading it throws today
+	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
+
+	if (value === undefined || value === "") {
+		return undefined;
+	}
+
+	if (!isStoreLocation(value)) {
+		throw new Error(
+			`LOOPBACK_STORE_LOCATION must be one of ${STORE_LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
+		);
+	}
+
+	return value;
+};
+
+/**
+ * What `LOOPBACK_STORE_LOCATION` must be, as a deployment whose setting is no location is told: never
+ * what it is.
+ */
+export const LOCATION_RULE = `LOOPBACK_STORE_LOCATION must be unset, empty, or one of ${STORE_LOCATIONS.join(", ")}.`;
+
+/**
+ * A store reached by its name, made at the deployment's location when it is made. One that is there
+ * already is reached where it is, whatever the location says.
+ */
+export const storeStub = <T extends Rpc.DurableObjectBranded | undefined>(
+	namespace: DurableObjectNamespace<T>,
+	name: string,
+	location: DurableObjectLocationHint | undefined,
+): DurableObjectStub<T> =>
+	location === undefined
+		? namespace.getByName(name)
+		: namespace.getByName(name, { locationHint: location });
 
 /**
  * How long a store being emptied waits for what it was doing to end, in ms. Each fiber is interrupted,

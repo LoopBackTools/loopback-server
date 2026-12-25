@@ -37,7 +37,8 @@ import {
 import type { Facets } from "./rooms.ts";
 import { SessionProjects } from "./sessions.ts";
 import { buildOf } from "../../restart.ts";
-import { locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
+import { locationOf, storeStub } from "../../runtime.ts";
+import { personRef, spaceClient } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
 import { Workspace } from "./services.ts";
 import type { Waiting } from "./services.ts";

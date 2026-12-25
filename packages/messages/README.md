@@ -31,6 +31,10 @@ export { Board, Directory, MessagesCore } from "@loopbacktools/messages/core";
 
 An edge reaches `MessagesCore` through a service binding that names the entrypoint.
 
+Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have every board and directory made
+there, as the inbox's core has its stores made. A Worker that exports both cores sets it once; a Worker
+of Messages' own needs it too. A store never moves, so the setting holds for those made from then on.
+
 `MESSAGES_KEY` can't be rotated yet: changing or losing it leaves every board's stored text
 unreadable (docs/messages.md, "The history").
 

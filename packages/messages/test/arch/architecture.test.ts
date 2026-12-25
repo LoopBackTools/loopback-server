@@ -30,6 +30,7 @@ import {
 	isNamedExports,
 	isNamedImports,
 	isPrivateIdentifier,
+	isPropertyAccessExpression,
 	isPropertyDeclaration,
 	isSetAccessorDeclaration,
 	isStringLiteral,
@@ -484,6 +485,98 @@ const takenFromContract = (api: API, file: string, source: string): Array<string
 		leased.dispose();
 	}
 };
+
+/**
+ * The ways to a store from its class's namespace. Messages takes none of them itself: each of its stores
+ * is reached through the server's `storeStub`, which has it made where the deployment says, and one
+ * reached any other way is made wherever its first call came from, for good.
+ */
+const WAYS_TO_A_STORE: ReadonlySet<string> = new Set([
+	"get",
+	"getByName",
+	"idFromName",
+	"idFromString",
+	"newUniqueId",
+]);
+
+/**
+ * Every place one file's source takes a way to a store of its own, as `"<file>:<line> takes <way>"`.
+ * `get` is also a map's, so it counts only where what it is called on is named as a namespace is; the id
+ * it takes is made in one of the other ways.
+ */
+const ownWaysToAStore = (api: API, file: string, source: string): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+
+		const visit = (node: Node) => {
+			if (isPropertyAccessExpression(node) && WAYS_TO_A_STORE.has(node.name.text)) {
+				const way = node.name.text;
+
+				const on = source.slice(node.expression.getStart(), node.expression.end);
+
+				if (way !== "get" || /(?:namespace|stores|Board|Directory)$/iu.test(on)) {
+					const line = tree.getLineAndCharacterOfPosition(node.name.getStart()).line + 1;
+
+					found.push(`${file}:${line} takes ${way}`);
+				}
+			}
+
+			node.forEachChild(visit);
+		};
+
+		visit(tree);
+
+		return found;
+	} finally {
+		leased.dispose();
+	}
+};
+
+describe("how Messages reaches its stores", () => {
+	it("is by the server's own storeStub, and in no other way anywhere in src", async () => {
+		const files = await reader.modulesIn("src");
+		const found: Array<string> = [];
+		const through: Array<string> = [];
+
+		for (const file of files) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			const source = await readFile(join(PACKAGE, file), "utf8");
+			found.push(...ownWaysToAStore(parser, file, source));
+
+			if (source.includes("storeStub(")) {
+				through.push(file);
+			}
+		}
+
+		expect(found).toEqual([]);
+		// One place alone calls it, so there is one to give the location in.
+		expect(through).toEqual(["src/core/stores.ts"]);
+	});
+
+	it("refuses each of the ways a namespace has, and leaves a map's alone", () => {
+		const ways = [
+			"const board = bound(classes.Board).getByName(name);",
+			"const directory = namespace.get(namespace.idFromName(space));",
+			"const other = ctx.exports.Board.get(ctx.exports.Board.idFromString(id));",
+			"const spare = stores.get(stores.newUniqueId());",
+			"const held = threads.get(id);",
+			"const stub = storeStub(bound(classes.Board), name, locationOf(env));",
+		].join("\n");
+
+		expect(ownWaysToAStore(parser, "src/core/fixture.ts", ways)).toEqual([
+			"src/core/fixture.ts:1 takes getByName",
+			"src/core/fixture.ts:2 takes get",
+			"src/core/fixture.ts:2 takes idFromName",
+			"src/core/fixture.ts:3 takes get",
+			"src/core/fixture.ts:3 takes idFromString",
+			"src/core/fixture.ts:4 takes get",
+			"src/core/fixture.ts:4 takes newUniqueId",
+		]);
+	});
+});
 
 describe("what Messages shares", () => {
 	it("declares nothing the server's restart module or Loopback's revision rule exports, anywhere in src", async () => {

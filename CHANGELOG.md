@@ -23,8 +23,15 @@ are.
 - **Deleting a workspace or an account no longer gets stuck** when something is still running in it. What
   doesn't end within 10 seconds is logged as an error, `core.erase_stuck` or Messages' `messages.erase_stuck`,
   and the deletion runs again.
-- **`@loopbacktools/server/runtime` is new:** what a store runs in, and how it is emptied (`StoreRuntime`), for
-  the packages built on the server. A deployment needs nothing from it.
+- **Messages makes its boards where `LOOPBACK_STORE_LOCATION` says,** and a workspace's list of its boards too,
+  as the inbox has its stores made. Until now each was made near whoever reached it first, whatever the
+  setting said. The platform never moves a store, so a board that is there already stays where it is and
+  keeps all it holds. A Worker that exports both cores has the setting already; where Messages' core is a
+  Worker of its own, set it there as well. A value that is no location is refused with 500
+  `server.not_configured`, as the inbox's core refuses it.
+- **`@loopbacktools/server/runtime` is new:** where a store is made (`storeStub`, `locationOf`), what it runs in,
+  and how it is emptied (`StoreRuntime`), for the packages built on the server. A deployment needs nothing from
+  it.
 - **A deployment's `/llms.txt` says how to connect Codex,** beside Claude Code: with the Loopback plugin for
   it, whether the deployment's agents sign in with OAuth or send a token. The plugin's own MCP server is hosted
   Loopback's, so any other deployment's goes into the person's `~/.codex/config.toml`, and the text has the

@@ -1,10 +1,12 @@
 import { storeCalls } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
+import { locationOf, storeStub } from "@loopbacktools/server/runtime";
 import { Effect, Schema } from "effect";
-import { decodeExit, RESTART_REASON, StoreUnanswered } from "./rpc.ts";
+import type { Board } from "./board/object.ts";
+import { boardName, decodeExit, RESTART_REASON, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation, StoreStub } from "./rpc.ts";
 import { DIRECTORY_ANSWERS } from "./directory.ts";
-import type { DirectoryArguments, DirectoryOperation } from "./directory.ts";
+import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
 
 /**
  * How Messages' stores, its boards and its directories, are called, by the core and by a board
@@ -20,13 +22,55 @@ import type { DirectoryArguments, DirectoryOperation } from "./directory.ts";
  */
 
 /**
+ * The Worker's own `Board` and `Directory` classes, as the runtime binds every Durable Object class
+ * a Worker exports: no binding names them, so a core deployed under any name reaches its own. Read
+ * at every call: on a Worker created seconds ago they can be undefined at first.
+ */
+export interface StoreClasses {
+	readonly Board?: DurableObjectNamespace<Board>;
+	readonly Directory?: DurableObjectNamespace<Directory>;
+}
+
+/**
+ * A store class the Worker exports, once the runtime has bound it. Until then no store of it can be
+ * reached, which is `StoreUnanswered`, as for a call to one that never answered, as the server's
+ * stores are (`bound` in packages/server/src/core/spaces.ts): read inside a call to a store, which
+ * fails so.
+ */
+const bound = <A>(namespace: A | undefined): A => {
+	if (namespace === undefined) {
+		throw new StoreUnanswered({ cause: "The store's class isn't bound yet." });
+	}
+
+	return namespace;
+};
+
+/**
+ * Messages' stores, as the core and a board telling its directory of itself reach them: a board by its
+ * workspace's name and its own (`boardName`), and a workspace's directory by the workspace's name. Each
+ * is made at the location the deployment's `env` names (`locationOf`), as the inbox's stores are, by the
+ * server's own `storeStub`, and nothing else in Messages reaches a store (test/arch/architecture.test.ts).
+ */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env as the platform hands it, passed on for its location alone (`locationOf`), as the published board takes it
+export const storesOf = (classes: StoreClasses, env: unknown) => ({
+	board: (space: string, board: string): DurableObjectStub<Board> =>
+		storeStub(bound(classes.Board), boardName(space, board), locationOf(env)),
+	directory: (space: string): DurableObjectStub<Directory> =>
+		storeStub(bound(classes.Directory), space, locationOf(env)),
+	/** Throws as a store's call does while the Worker hasn't bound its boards' class. */
+	boardsBound: (): void => {
+		bound(classes.Board);
+	},
+});
+
+/**
  * What a call to one of Messages' stores dies of when the store never answered it, whatever the
  * platform last rejected it with, `cause`, as `storeCalls` takes it: `StoreUnanswered`, as the
  * server's stores' is `SpaceUnreachable` (`spaces` in packages/server/src/core/space/rpc.ts); or the
- * one a store's class not yet bound threw, as it is (`bound` in core.ts).
+ * one a store's class not yet bound threw, as it is (`bound`).
  */
 const unanswered = (cause: unknown): StoreUnanswered =>
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, as `bound` in core.ts throws them
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances, as `bound` throws them
 	cause instanceof StoreUnanswered ? cause : new StoreUnanswered({ cause });
 
 /** How every call to one of Messages' stores is made: the server's stores' own rule. */

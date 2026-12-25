@@ -62,7 +62,7 @@ export {
  * Where a deployment may have its stores made, as `LOOPBACK_STORE_LOCATION` names one: the core
  * refuses any other, so a deployment that chooses a location offers one of these.
  */
-export { isStoreLocation, STORE_LOCATIONS, type StoreLocation } from "./space/rpc.ts";
+export { isStoreLocation, STORE_LOCATIONS, type StoreLocation } from "../runtime.ts";
 
 export { Person } from "./space/person.ts";
 

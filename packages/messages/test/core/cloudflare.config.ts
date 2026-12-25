@@ -38,6 +38,8 @@ export default defineConfig({
 			ShortLeaseBoard: exports.durableObject({ storage: "sqlite" }),
 			// A board with the lease its name gives, to see one under a second refused (worker.ts).
 			LeasedBoard: exports.durableObject({ storage: "sqlite" }),
+			// A board with the location its name gives its deployment's stores (worker.ts).
+			PlacedBoard: exports.durableObject({ storage: "sqlite" }),
 			// A board whose deployment set no MESSAGES_KEY, or one that isn't one (worker.ts).
 			MiskeyedBoard: exports.durableObject({ storage: "sqlite" }),
 		},

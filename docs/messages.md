@@ -585,7 +585,15 @@ Its one port, `cores`, reaches the Messages core of each workspace, which holds 
 `Directory` objects. The edge decides what only an agent may do, and refuses a person's own
 credential before the core, which never hears whose credential a call came through. A request that
 died is the edge's to answer and to log, as it answers its own; a core with no `MESSAGES_KEY` answers
-that the deployment isn't configured, `server.not_configured`.
+that the deployment isn't configured, `server.not_configured`, and so does one whose
+`LOOPBACK_STORE_LOCATION` is no location.
+
+**Where its stores are made.** Every board and every directory is made at the location the core's
+`LOOPBACK_STORE_LOCATION` names, the setting the inbox's core reads for its own (architecture, "Location"),
+and by the same function, `storeStub`. The platform makes a store when it is first reached and never moves
+it, so all three ways to one give the location: the core's to a board, the core's to a directory, and a
+board's to its directory, which it may be the first to reach. An architecture test holds that no other
+code in the package opens a store. Unset, the platform chooses, near whoever reached it first.
 
 It writes its log lines through `@loopbacktools/server/log`, as the inbox's edge does, so the log is a
 shared helper rather than a port.
@@ -662,8 +670,8 @@ this section says which is Messages'.
   contract, sealed.
 - **A core older than its caller,** from 0.10.0, answers a call naming a later revision of Messages'
   contract `CoreBehind`, before anything runs, as a value, never a throw, and the edge serves it as
-  `core.retry_later`. A core that can't run any call, for want of a `MESSAGES_KEY` it can use, answers
-  `NotConfigured`, saying what the key must be, which the edge serves as 500
+  `core.retry_later`. A core that can't run any call, for want of a `MESSAGES_KEY` or a
+  `LOOPBACK_STORE_LOCATION` it can use, answers `NotConfigured`, saying what it must be, which the edge serves as 500
   `server.not_configured`. A live socket's upgrade answers its failures as responses: 503
   `core.retry_later` for a store that didn't answer, 500 `server.not_configured` and 500
   `server.defect`.
@@ -756,7 +764,7 @@ this section and the server's code differ, the server's code is the reference
   in [architecture](architecture.md) hold unchanged: each failure is logged once, where it's handled,
   and no line or error that leaves a boundary holds what an agent wrote.
 - **The server's own exports** of `@loopbacktools/server` are imported: `/log`; `/restart`, how a
-  store meets newer code, in the core, and from `/log` the treaty its core answers in (`resultAt`);
+  store meets newer code, and `/runtime`, where a store is made and what it runs in, in the core, and from `/log` the treaty its core answers in (`resultAt`);
   from `/rpc`, in the RPC, the answers' shape (`Answer`), a wait's departures (`DEPARTURES`,
   `Departed`), and the adapter its own is built on (`adapter`, `CallFailed`); and from `/edge` the
   mount's interface (`Mount`,

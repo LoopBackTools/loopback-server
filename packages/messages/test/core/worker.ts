@@ -284,6 +284,71 @@ export class MiskeyedBoard extends Board {
 	}
 }
 
+/** How a store was asked for: which class's, by what name, and with what options, if any. */
+interface AskedFor {
+	readonly store: "Board" | "Directory";
+	readonly name: string;
+	readonly options: DurableObjectNamespaceGetDurableObjectOptions | undefined;
+}
+
+/** The Worker's own stores, noting in `seen` how each is asked for. */
+const notedStores = (seen: Array<AskedFor>) => ({
+	Board: {
+		getByName: (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+			seen.push({ store: "Board", name, options });
+
+			return exports.Board.getByName(name, options);
+		},
+	},
+	Directory: {
+		getByName: (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+			seen.push({ store: "Directory", name, options });
+
+			return exports.Directory.getByName(name, options);
+		},
+	},
+});
+
+/**
+ * The core's entrypoint of a deployment whose `LOOPBACK_STORE_LOCATION` is `location`, over the Worker's
+ * own stores, and how it asked for each (`seen`).
+ */
+export const coreAt = (ctx: ExecutionContext, bindings: MessagesBindings, location?: string) => {
+	const seen: Array<AskedFor> = [];
+
+	// SAFETY: the context is `ctx` in every member but its exports, which the core reads its stores off.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.create types what it makes as any
+	const noted = Object.create(ctx, { exports: { value: notedStores(seen) } }) as ExecutionContext;
+
+	const core = new MessagesCore(noted, {
+		...bindings,
+		...(location !== undefined && { LOOPBACK_STORE_LOCATION: location }),
+	});
+
+	return { core, seen };
+};
+
+/** How each `PlacedBoard` asked for its workspace's directory, by the workspace. */
+export const PLACED = new Map<string, Array<AskedFor>>();
+
+/**
+ * A board whose deployment has its stores made where its name's board part says after `placed-`
+ * (`LOOPBACK_STORE_LOCATION`), as `placed-weur`, or nowhere in particular, as `placed-`. It notes how it
+ * asks for its directory (`PLACED`), so a test sees where a real board, started by the platform, has it
+ * made.
+ */
+export class PlacedBoard extends Board {
+	constructor(ctx: DurableObjectState, env: Env) {
+		const named: unknown = JSON.parse(ctx.id.name ?? "[]");
+		const board = Array.isArray(named) && Predicate.isString(named[1]) ? named[1] : "";
+		const seen: Array<AskedFor> = [];
+
+		PLACED.set(workspaceNamed(ctx.id.name) ?? "", seen);
+		Object.defineProperty(ctx, "exports", { value: notedStores(seen) });
+		super(ctx, { ...env, LOOPBACK_STORE_LOCATION: board.replace(/^placed-/u, "") });
+	}
+}
+
 /** Calls the board an envelope names, as the core's entrypoint will, and answers what it answered. */
 export class BoardCaller extends WorkerEntrypoint {
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the operation's input crosses as it came, for the Board to decode by the operation's own schema, as the Board's `call` takes it

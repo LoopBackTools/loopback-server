@@ -100,7 +100,7 @@ import type { CoreRpc, WireCaller } from "../rpc/wire.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import { buildOf } from "../restart.ts";
-import { locationOf, STORE_LOCATIONS } from "./space/rpc.ts";
+import { LOCATION_RULE, locationOf } from "../runtime.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreNamespaces } from "./spaces.ts";
@@ -156,12 +156,6 @@ const runtimeOf = (stores: StoreNamespaces, env: CoreBindings): CoreRuntime => {
 
 /** The core's writer, for what it logs outside a runtime: one it couldn't build. */
 const write = log(CORE);
-
-/**
- * What a core that can't run any call answers (`NotConfigured`): what its setting must be, never
- * what it is.
- */
-const NOT_CONFIGURED = `LOOPBACK_STORE_LOCATION must be unset, empty, or one of ${STORE_LOCATIONS.join(", ")}.`;
 
 /** How long a socket's upgrade refused for a store that didn't answer asks its caller to wait, in seconds. */
 const RETRY_AFTER_SECONDS = 5;
@@ -301,7 +295,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			return {
 				rpc: RPC_REVISION,
 				ok: false,
-				error: { code: "NotConfigured", message: NOT_CONFIGURED },
+				error: { code: "NotConfigured", message: LOCATION_RULE },
 			};
 		}
 

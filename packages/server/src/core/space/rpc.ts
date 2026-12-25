@@ -79,68 +79,6 @@ export const personName = (space: string, person: string) => JSON.stringify([spa
 export const personRef = (objectId: string) => `p${objectId}`;
 
 /**
- * Every place a store can be asked to be made near, as a deployment names one in its
- * `LOOPBACK_STORE_LOCATION`: the core refuses any other, which stops every store. Published, so a
- * deployment that chooses where each workspace's stores go offers only these.
- */
-export const STORE_LOCATIONS = [
-	"wnam",
-	"enam",
-	"sam",
-	"weur",
-	"eeur",
-	"apac",
-	"apac-ne",
-	"apac-se",
-	"oc",
-	"afr",
-	"me",
-] as const satisfies ReadonlyArray<DurableObjectLocationHint>;
-
-/** A place a store can be made near: one of `STORE_LOCATIONS`. */
-export type StoreLocation = (typeof STORE_LOCATIONS)[number];
-
-/** Whether a value is a place a store can be made near, exactly as `STORE_LOCATIONS` names it. */
-export const isStoreLocation = (value: unknown): value is StoreLocation =>
-	STORE_LOCATIONS.some((location) => location === value);
-
-/**
- * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
- * which it may set per workspace. A store's place is chosen when it is made, and the core can't
- * learn where that was, so the hint is the deployment's. Unset or empty, no hint is given. A value
- * that is no location throws, saying what it must be.
- */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
-export const locationOf = (env: unknown): StoreLocation | undefined => {
-	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
-	// bindings and settings; the setting is read as unknown and checked below.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no location, where reading it throws today
-	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
-
-	if (value === undefined || value === "") {
-		return undefined;
-	}
-
-	if (!isStoreLocation(value)) {
-		throw new Error(
-			`LOOPBACK_STORE_LOCATION must be one of ${STORE_LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
-		);
-	}
-
-	return value;
-};
-
-/** A store reached by its name, made at the deployment's location when it is made. */
-export const storeStub = <T extends Rpc.DurableObjectBranded | undefined>(
-	namespace: DurableObjectNamespace<T>,
-	name: string,
-	location: DurableObjectLocationHint | undefined,
-): DurableObjectStub<T> =>
-	location === undefined
-		? namespace.getByName(name)
-		: namespace.getByName(name, { locationHint: location });
-
-/**
  * The one frame a store sends an agent's wait socket (`/wait/<askId>`): a reply landed on the ask,
  * for the agent to take with `takeReply`. Anything else a wait socket hears is the auto-response to
  * its pings.

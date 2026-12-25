@@ -10,6 +10,7 @@ import {
 } from "@loopbacktools/server/log";
 import type { MessagesError, ServiceResult } from "@loopbacktools/server/log";
 import { buildOf, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
+import { LOCATION_RULE, locationOf } from "@loopbacktools/server/runtime";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Context, Data, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
 import type {
@@ -65,9 +66,10 @@ import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
 import type { Board } from "./board/object.ts";
 import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
-import { boardName, decodeExit, handedOn, RESTARTING_STATUS, StoreUnanswered } from "./rpc.ts";
+import { decodeExit, handedOn, RESTARTING_STATUS, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation } from "./rpc.ts";
-import { callBoard, callDirectory, reach } from "./stores.ts";
+import { callBoard, callDirectory, reach, storesOf } from "./stores.ts";
+import type { StoreClasses } from "./stores.ts";
 import { answers, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
 /**
@@ -91,6 +93,14 @@ export interface MessagesBindings {
 	 * key a board holds unopenable.
 	 */
 	readonly MESSAGES_KEY: string;
+	/**
+	 * Where every board and every directory is made: a Durable Object location hint such as `weur`, the
+	 * same setting the inbox's core reads for its stores, so a deployment that serves both sets it once.
+	 * A store's place is chosen when it is made, so one that is there already stays where it is. Unset or
+	 * empty, no hint is given. A value that is no location is refused as an unusable key is: the core
+	 * reaches no store, and answers every call that it isn't configured.
+	 */
+	readonly LOOPBACK_STORE_LOCATION?: string;
 }
 
 /**
@@ -112,7 +122,7 @@ class Stores extends Context.Service<
 	{
 		readonly board: (space: string, board: string) => DurableObjectStub<Board>;
 		readonly directory: (space: string) => DurableObjectStub<Directory>;
-		/** Throws as a store's call does while the Worker hasn't bound its boards' class (`bound`). */
+		/** Throws as a store's call does while the Worker hasn't bound its boards' class (`storesOf`). */
 		readonly boardsBound: () => void;
 		/** The build of the code calling them, from the Worker's version metadata, where it has one. */
 		readonly build: string | undefined;
@@ -667,30 +677,6 @@ const erase = (space: string) =>
 const runtime = ManagedRuntime.make(loggerLayer(MESSAGES_CORE));
 
 /**
- * The Worker's own `Board` and `Directory` classes, as the runtime binds every Durable Object class
- * a Worker exports: no binding names them, so a core deployed under any name reaches its own. Read
- * at every call: on a Worker created seconds ago they can be undefined at first.
- */
-interface StoreClasses {
-	readonly Board?: DurableObjectNamespace<Board>;
-	readonly Directory?: DurableObjectNamespace<Directory>;
-}
-
-/**
- * A store class the Worker exports, once the runtime has bound it. Until then no store of it can be
- * reached, which is `StoreUnanswered`, as for a call to one that never answered, as the server's
- * stores are (`bound` in packages/server/src/core/spaces.ts): read inside a call to a store, which
- * fails so.
- */
-const bound = <A>(namespace: A | undefined): A => {
-	if (namespace === undefined) {
-		throw new StoreUnanswered({ cause: "The store's class isn't bound yet." });
-	}
-
-	return namespace;
-};
-
-/**
  * Whether a call died only of stores that never answered (`StoreUnanswered`), rather than of a
  * defect: every failure its Cause holds, beside the interrupts of what it ran alongside, is such a
  * death, and there is one, as the server's core tells one (`unreachable` in
@@ -757,6 +743,13 @@ export const diedUnanswered = (
 	};
 };
 
+/** What a call to a Worker that can't run any answers, `message` saying what the setting must be. */
+const notConfigured = (message: string): ServiceResult<never, MessagesError> => ({
+	rpc: RPC_REVISION,
+	ok: false,
+	error: { code: "NotConfigured", message },
+});
+
 /** What a claim answers: a name taken, or with a holder token, a thread claimed for it. */
 const CLAIMED = Schema.Union([Claimed, ThreadClaimed]);
 
@@ -822,8 +815,9 @@ const readied = (space: string) =>
  * store on older code refuses as `Outdated` is made again until it is on the new code, and one it
  * never answered is made again where its operation is safe to run twice.
  *
- * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), answers
- * every call, and every live socket, that it isn't configured (`NotConfigured`), reaching no board:
+ * A Worker with no `MESSAGES_KEY` it can use, which every board needs to start (`masterOf`), or with a
+ * `LOOPBACK_STORE_LOCATION` that is no location (`locationOf`), answers every call, and every live
+ * socket, that it isn't configured (`NotConfigured`), reaching no store:
  * the edge answers it as a deployment that isn't configured, and pages for it, so nothing is logged
  * here.
  */
@@ -834,28 +828,28 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		// which the runtime binds in `exports`, each undefined until it is bound.
 		const classes = this.ctx.exports as StoreClasses;
 
-		return Stores.of({
-			board: (space, board) => bound(classes.Board).getByName(boardName(space, board)),
-			directory: (space) => bound(classes.Directory).getByName(space),
-			boardsBound: () => {
-				bound(classes.Board);
-			},
-			build: buildOf(this.env),
-		});
+		return Stores.of({ ...storesOf(classes, this.env), build: buildOf(this.env) });
 	}
 
 	/**
-	 * What every call answers while the Worker has no `MESSAGES_KEY` it can use (`NotConfigured`),
-	 * saying what it must be, never what it is; none once it has.
+	 * What every call answers while the Worker has no `MESSAGES_KEY` it can use, or a
+	 * `LOOPBACK_STORE_LOCATION` that is no location (`NotConfigured`), saying what it must be, never what
+	 * it is; none once both can be used.
 	 */
 	#unconfigured(): ServiceResult<never, MessagesError> | undefined {
 		try {
 			masterOf(this.env);
-
-			return undefined;
 		} catch {
-			return { rpc: RPC_REVISION, ok: false, error: { code: "NotConfigured", message: KEY_UNSET } };
+			return notConfigured(KEY_UNSET);
 		}
+
+		try {
+			locationOf(this.env);
+		} catch {
+			return notConfigured(LOCATION_RULE);
+		}
+
+		return undefined;
 	}
 
 	/**

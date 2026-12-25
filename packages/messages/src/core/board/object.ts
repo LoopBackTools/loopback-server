@@ -21,11 +21,11 @@ import { REVISION } from "../../contract/schema.ts";
 import { NAME_LEASE_MS } from "../../domain/limits.ts";
 import { EVENTS, MESSAGES_CORE } from "../../log/index.ts";
 import { LIVE_PATH, liveOpeningOf } from "../../rpc/types.ts";
-import type { Directory } from "../directory.ts";
 import { encodeExit, handedBy, RESTART_REASON, RESTARTING_STATUS } from "../rpc.ts";
 import type { BoardEnvelope, BoardFailure, BoardOperation, ExitJson, StoreStub } from "../rpc.ts";
 import { storedCall, Transactions } from "../storage.ts";
-import { callDirectory } from "../stores.ts";
+import { callDirectory, storesOf } from "../stores.ts";
+import type { StoreClasses } from "../stores.ts";
 import { WAIT_PATH, waitForOf, Waits } from "../waiting.ts";
 import { PauseWords } from "../pause-words.ts";
 import type { ThreadCounts } from "../thread-counts.ts";
@@ -164,11 +164,14 @@ const hostOf = ({ storage }: DurableObjectState, lease: number) =>
 /**
  * How a board tells its workspace's directory of itself (`Listing`), as code at `calling`: through
  * the `Directory` the Worker exports, by the workspace's name, read at every use, as the core calls
- * it (`callDirectory`), so a directory on older code is called again until it is on the new code. A
- * board reached by no name has no workspace, and tells nothing; it serves no call either.
+ * it (`storesOf`, `callDirectory`), so a directory on older code is called again until it is on the new
+ * code, and one the board is the first to reach is made where the deployment's `env` says. A board
+ * reached by no name has no workspace, and tells nothing; it serves no call either.
  */
 const listingOf = (
 	ctx: DurableObjectState,
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env as the platform hands it to the board, passed on for its location alone (`storesOf`)
+	env: unknown,
 	here: { readonly space: string; readonly board: string } | undefined,
 	calling: Calling,
 ) => {
@@ -178,18 +181,10 @@ const listingOf = (
 		return Listing.of({ reachedWith: () => untold, opened: () => untold });
 	}
 
-	const directory = () => {
-		// SAFETY: a Worker serving Messages' core exports the directories' class as Directory, which
-		// the runtime binds in `exports`, undefined until it is bound.
-		const namespace = (ctx.exports as { readonly Directory?: DurableObjectNamespace<Directory> })
-			.Directory;
-
-		if (namespace === undefined) {
-			throw new Error("This board has no directory to tell.");
-		}
-
-		return namespace.getByName(here.space);
-	};
+	// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory, which
+	// the runtime binds in `exports`, each undefined until it is bound.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the exports are typed by the Worker that serves the board, which is the deployment's own
+	const directory = () => storesOf(ctx.exports as StoreClasses, env).directory(here.space);
 
 	return Listing.of({
 		reachedWith: (person) =>
@@ -360,7 +355,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			Layer.merge(Layer.succeed(Host, hostOf(this.ctx, this.#lease))),
 			Layer.merge(this.#waits.layer),
 			Layer.merge(this.#lives.layer),
-			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.#board, this.#own))),
+			Layer.merge(Layer.succeed(Listing, listingOf(this.ctx, this.env, this.#board, this.#own))),
 			Layer.merge(this.#counts),
 			Layer.merge(loggerLayer(MESSAGES_CORE)),
 			Layer.orDie,

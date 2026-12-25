@@ -24,7 +24,6 @@ import {
 	spaceClient,
 	STORE_EDGE_BUILD_HEADER,
 	STORE_HEADER,
-	storeStub,
 	waitPath,
 } from "./space/rpc.ts";
 import type {
@@ -35,6 +34,7 @@ import type {
 	Caller as Version,
 } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
+import { storeStub } from "../runtime.ts";
 
 /** A store that could not take a wait just now: restarting onto new code, or unreachable. */
 export class SpaceUnavailable extends Data.TaggedError("SpaceUnavailable")<{

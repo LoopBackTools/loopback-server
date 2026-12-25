@@ -31,17 +31,15 @@ import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
 import { buildOf, isOlder, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
-import { StoreRuntime } from "../../runtime.ts";
+import { locationOf, StoreRuntime, storeStub } from "../../runtime.ts";
 import { answerClose } from "../../sockets.ts";
 import {
 	encodeExit,
 	ERASING_STATUS,
-	locationOf,
 	personClient,
 	personName,
 	RESTART_REASON,
 	STORE_HEADER,
-	storeStub,
 } from "./rpc.ts";
 import type { CallEnvelope, ExitJson, OperationName, SpaceFailure, StoreRpc } from "./rpc.ts";
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
