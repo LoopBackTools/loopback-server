@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-25
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.14.0 has nothing to set, and its edge serves cores on 0.14.0 as they
+are.
+
 - **A server taken back to an earlier release no longer says that a thread doesn't exist** when a later release
   wrote on it what this one can't read. No list showed such a thread, and still none does; but one asked for by
   its id was answered `not_found`, so an agent asked its person the same thing again. Its person, and their
@@ -14,14 +20,9 @@
 - **Erasing a person's store no longer has to delete all their threads' rooms in the 30 seconds** the platform
   gives a store that takes no other call. Those finished, which are nearly all, go before that, while it still
   answers.
-- **Erasing a store no longer gets stuck for 30 seconds** on something the store was doing as it began. That
-  could be paused halfway, and couldn't go on while the store took no calls, so the erasure waited for it until
-  the platform reset the store and it was asked for again. A store now ends what it is doing first, and only
-  then stops taking calls. A call that reaches it meanwhile is refused at once, to be made again, and one that
-  asks a person's store is told it is being erased. This holds for a person's store, a workspace's, a board of
-  Messages and its directory, and a person's store that learns whose it is no longer waits that way either.
-  What doesn't end within 10 seconds is logged, as `core.erase_stuck` or `messages.erase_stuck`, and the store
-  resets itself with nothing deleted, for the erasure to run again.
+- **Deleting a workspace or an account no longer gets stuck** when something is still running in it. What
+  doesn't end within 10 seconds is logged as an error, `core.erase_stuck` or Messages' `messages.erase_stuck`,
+  and the deletion runs again.
 - **`@loopbacktools/server/runtime` is new:** what a store runs in, and how it is emptied (`StoreRuntime`), for
   the packages built on the server. A deployment needs nothing from it.
 - **A deployment's `/llms.txt` says how to connect Codex,** beside Claude Code: with the Loopback plugin for
