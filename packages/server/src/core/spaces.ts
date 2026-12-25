@@ -16,6 +16,7 @@ import {
 	callSpace,
 	ERASING_STATUS,
 	LEFT_FRAME,
+	openSpace,
 	personClient,
 	personClientByRef,
 	personName,
@@ -34,7 +35,7 @@ import type {
 	Caller as Version,
 } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
-import { OURS_ALONE } from "../restart.ts";
+import { openSocket, OURS_ALONE } from "../restart.ts";
 import type { StubOptions } from "../restart.ts";
 import { storeStub } from "../runtime.ts";
 
@@ -170,7 +171,8 @@ export interface StoreAccess {
 	 * named blocking call gives `call`, a hash of who called and the name, and hears that call's
 	 * cancel. The wait names the store, which admits it as it admits a call by name, so a store
 	 * that must learn whose it is while its person's removal, or its workspace's erasure, is under
-	 * way refuses it as `SpaceErasing`, as every call to it by name may be refused.
+	 * way refuses it as `SpaceErasing`, as every call to it by name may be refused. `within` is how
+	 * long its call has left, in ms: opening is given up then, or sooner (`openSocket`).
 	 */
 	readonly wait: (
 		space: string,
@@ -178,6 +180,7 @@ export interface StoreAccess {
 		askId: string,
 		afterSeq: number,
 		call?: string,
+		within?: number,
 	) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable | SpaceErasing, Scope.Scope>;
 	/**
 	 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching
@@ -395,7 +398,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					url.searchParams.set("ticket", secret);
 					const handed = new Request(url, { method: request.method, headers: upgradeOf(request) });
 
-					return yield* callSpace((options) => found.stub(options).fetch(named(handed)), true);
+					return yield* openSpace((options) => found.stub(options).fetch(named(handed)));
 				}),
 				// Tried once: a wait that can't open is opened again by its call (`replyTo`), or its task is
 				// looked at again, so the platform tries none of its own.
@@ -405,6 +408,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					askId: string,
 					afterSeq: number,
 					call?: string,
+					within?: number,
 				) {
 					const opened = yield* Effect.acquireRelease(
 						Effect.gen(function* () {
@@ -415,10 +419,11 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 								},
 							});
 
-							const response = yield* Effect.tryPromise({
-								try: () => personStub(space, person, OURS_ALONE).fetch(named(upgrade)),
-								catch: (cause) => new SpaceUnavailable({ cause }),
-							});
+							const response = yield* openSocket(
+								() => personStub(space, person, OURS_ALONE).fetch(named(upgrade)),
+								(cause) => new SpaceUnavailable({ cause }),
+								within,
+							);
 
 							if (response.status === 404) {
 								return yield* new AskNotFound({ askId });

@@ -87,6 +87,9 @@ const calls = storeCalls(RESTART_REASON, unanswered);
  */
 export const reach = calls.reach;
 
+/** Opens a socket to a store, as `reach` makes a call that is safe to run twice (`storeCalls`). */
+export const open = calls.open;
+
 /**
  * What a board serves that is safe to run twice: a follower's read, which moves no name's cursor, the
  * head, a completed wait task's page, the same each time it is read, a person's removal, which finds

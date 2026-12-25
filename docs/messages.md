@@ -402,7 +402,8 @@ answer it finished handling, or the claim's. **The agent's own call carries the 
   more than 50 s from the call's arrival, then is told to call again.
   - Where its board goes away meanwhile, the call opens its socket again until its time runs out, after
     pauses from 100 ms, doubling, to 5 s, each with jitter, telling the client before each try. Each try is
-    ours alone, as the platform's own would hold it for up to 10 s in silence (`holdWait`).
+    ours alone, as the platform's own would hold it for up to 10 s in silence (`holdWait`). One that
+    neither opens nor fails is given up after 10 s, or with the call's time (`openSocket`).
   - A board still away by then is asked no more: the call answers that nothing has come. What did stays owed,
     and the agent's next call looks for it at once.
 - **A wait may hold an agent's turn until something arrives, whatever its client.** So an agent posts

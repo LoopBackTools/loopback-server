@@ -69,7 +69,7 @@ import { KEY_UNSET, masterOf } from "./board/keys.ts";
 import type { Directory, DirectoryArguments, DirectoryOperation } from "./directory.ts";
 import { decodeExit, handedOn, RESTARTING_STATUS, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation } from "./rpc.ts";
-import { callBoard, callDirectory, reach, storesOf } from "./stores.ts";
+import { callBoard, callDirectory, open, reach, storesOf } from "./stores.ts";
 import type { StoreClasses } from "./stores.ts";
 import { answers, holdCheck, holdWait, openWait, WaitFor } from "./waiting.ts";
 
@@ -137,16 +137,16 @@ class Stores extends Context.Service<
 /**
  * The answer a board gives the live socket's upgrade `send` makes: the socket, or its refusal. A live
  * socket follows the board, moving no name's cursor, so an upgrade the board never answered is safe
- * to hand over again (`reach`). A board on older code than the core's refuses every upgrade while it
+ * to hand over again (`open`). A board on older code than the core's refuses every upgrade while it
  * restarts onto the new code (`RESTARTING_STATUS`), so the upgrade is made again, as a call it
  * refused `Outdated` is (`OUTDATED_RETRY`); one still refused once the tries are spent was never
  * answered on its merits, and dies as one that never answered (`StoreUnanswered`). `send` reaches the
  * board on a fresh stub each time it runs, made with the options it is handed.
  */
 export const boardSocket = (
-	send: (options: StubOptions | undefined) => Promise<Response>,
+	send: (options: StubOptions) => Promise<Response>,
 ): Effect.Effect<Response> =>
-	reach(send, true).pipe(
+	open(send).pipe(
 		Effect.flatMap((answer) =>
 			answer.status === RESTARTING_STATUS
 				? Effect.andThen(
@@ -422,8 +422,10 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 
 	const again = Effect.map(look(later), ({ page }) => page);
 
+	const fetch = yield* boardFetch(caller, board);
+
 	const page = yield* holdWait(wait, {
-		open: openWait(yield* boardFetch(caller, board), waitFor),
+		open: (within) => openWait(fetch, waitFor, within),
 		look: again,
 		ended: waitFor.name === null ? Effect.fail(new NameNotHeld()) : again,
 		after: waitFor.after,
@@ -528,13 +530,11 @@ const checkWait = Effect.fn("MessagesCore.checkWait")(function* (
 		return stateOf(first);
 	}
 
+	const { waitFor } = first;
+	const fetch = yield* boardFetch(caller, board.value);
+
 	return stateOf(
-		yield* holdCheck(
-			wait,
-			openWait(yield* boardFetch(caller, board.value), first.waitFor),
-			check,
-			first,
-		),
+		yield* holdCheck(wait, (within) => openWait(fetch, waitFor, within), check, first),
 	);
 });
 

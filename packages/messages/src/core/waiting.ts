@@ -5,6 +5,7 @@
  * copy diverges on purpose: no take-back of a cancelled call, held waits timed from the call's arrival
  * and held at most 50 s, and a held wait returning on a page that is replaced or reports.
  */
+import { openSocket } from "@loopbacktools/server/restart";
 import { Context, Data, Effect, Exit, Layer, Option, Queue, Schema, Scope } from "effect";
 import type { Page } from "../contract/schema.ts";
 import type { Refusal } from "../domain/errors.ts";
@@ -317,22 +318,25 @@ export interface Waiter {
 }
 
 /**
- * Opens an agent's wait on its board, `fetch` being the board's, closed when its scope closes. The
- * board can hibernate while the wait is open, and wakes it when something it waits for is written. A
- * board that refuses it as ended fails it `WaitEnded`, one that can't take it now `WaitUnavailable`,
- * and one that refuses it for any other reason, a fault in the request, dies, saying its status
- * alone. A refusal's body is read, so its response is done with.
+ * Opens an agent's wait on its board, `fetch` being the board's, closed when its scope closes.
+ * Opening is given up as `openSocket` gives it up, after `within` ms at the latest. The board can
+ * hibernate while the wait is open, and wakes it when something it waits for is written. A board that
+ * refuses it as ended fails it `WaitEnded`, one that can't take it now `WaitUnavailable`, and one that
+ * refuses it for any other reason, a fault in the request, dies, saying its status alone. A refusal's
+ * body is read, so its response is done with.
  */
 export const openWait = Effect.fn("Waiting.openWait")(function* (
 	fetch: (request: Request) => Promise<Response>,
 	waitFor: WaitFor,
+	within: number,
 ) {
 	const opened = yield* Effect.acquireRelease(
 		Effect.gen(function* () {
-			const response = yield* Effect.tryPromise({
-				try: () => fetch(waitRequest(waitFor)),
-				catch: (cause) => new WaitUnavailable({ cause }),
-			});
+			const response = yield* openSocket(
+				() => fetch(waitRequest(waitFor)),
+				(cause) => new WaitUnavailable({ cause }),
+				within,
+			);
 
 			const socket = response.webSocket;
 
@@ -446,11 +450,13 @@ const LAST_LOOK_MS = 1000;
 
 /**
  * What a held wait looks at and how it waits, given by the core for one wait: `open` opens its
- * socket on the board, `look` asks the board what the wait has now, handing it over, and `ended` is
- * what a wait the board ended answers.
+ * socket on the board, within the ms it is given, `look` asks the board what the wait has now, handing
+ * it over, and `ended` is what a wait the board ended answers.
  */
 export interface Holding<R> {
-	readonly open: Effect.Effect<Waiter, WaitUnavailable | WaitEnded, Scope.Scope>;
+	readonly open: (
+		within: number,
+	) => Effect.Effect<Waiter, WaitUnavailable | WaitEnded, Scope.Scope>;
 	readonly look: Effect.Effect<Page, Refusal, R>;
 	readonly ended: Effect.Effect<Page, Refusal, R>;
 	/** The cursor the wait waits after: the head of an answer the board wasn't asked for. */
@@ -524,7 +530,8 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const waiter = yield* holding.open;
+					// Up to the end of the call's own time: a board that hasn't opened by then gets no last look.
+					const waiter = yield* holding.open(until + LAST_LOOK_MS - Date.now());
 
 					for (;;) {
 						const left = until - Date.now();
@@ -594,7 +601,7 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
  */
 export const holdCheck = <A, E, R>(
 	wait: Wait,
-	open: Effect.Effect<Waiter, WaitUnavailable | WaitEnded, Scope.Scope>,
+	open: (within: number) => Effect.Effect<Waiter, WaitUnavailable | WaitEnded, Scope.Scope>,
 	check: Effect.Effect<A, E, R>,
 	working: A,
 ): Effect.Effect<A, E, R> =>
@@ -606,9 +613,14 @@ export const holdCheck = <A, E, R>(
 			return working;
 		}
 
+		const until = Date.now() + budget;
 		const scope = yield* Scope.make();
 		const close = Scope.close(scope, Exit.void);
-		const opened = yield* open.pipe(Effect.provideService(Scope.Scope, scope), Effect.option);
+
+		const opened = yield* open(budget).pipe(
+			Effect.provideService(Scope.Scope, scope),
+			Effect.option,
+		);
 
 		// A wait that can't open is checked again, as it stands now.
 		if (Option.isNone(opened)) {
@@ -618,7 +630,6 @@ export const holdCheck = <A, E, R>(
 		}
 
 		const waiter = opened.value;
-		const until = Date.now() + budget;
 		let step = 0;
 
 		/** Whether the caller is still there: its edge's `progress` rejects once it has gone. */
@@ -629,7 +640,7 @@ export const holdCheck = <A, E, R>(
 			return Effect.map(Effect.exit(Effect.tryPromise(() => wait.progress(lap))), Exit.isSuccess);
 		});
 
-		for (let left = budget; left > 0; left = until - Date.now()) {
+		for (let left = until - Date.now(); left > 0; left = until - Date.now()) {
 			const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 
 			if (Option.isSome(said)) {

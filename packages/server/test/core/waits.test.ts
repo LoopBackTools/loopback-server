@@ -38,11 +38,13 @@ const lost = () =>
 
 /**
  * The core's own stores, a person's reached through stubs a test takes away: while it has, every wait
- * is rejected, and every call `calls` holds, as the platform rejects one whose connection is lost.
+ * is rejected, and every call `calls` holds, as the platform rejects one whose connection is lost. Or it
+ * has every wait hang, neither opening nor failing, until it lets them all reach the store after all.
  */
 const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 	let away = false;
 	let waits = 0;
+	let hanging: PromiseWithResolvers<void> | undefined;
 
 	const person = new Proxy(bound.person(), {
 		get: (target, key) => {
@@ -67,8 +69,9 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 				return {
 					call: (operation: string, ...args: Array<unknown>) =>
 						away && calls(operation) ? lost() : stub.call(operation, ...args),
-					fetch: (request: Request) => {
+					fetch: async (request: Request) => {
 						waits += 1;
+						await hanging?.promise;
 
 						return away && calls("wait") ? lost() : stub.fetch(request);
 					},
@@ -84,6 +87,13 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 		},
 		comeBack: () => {
 			away = false;
+		},
+		hang: () => {
+			hanging = Promise.withResolvers();
+		},
+		letThrough: () => {
+			hanging?.resolve();
+			hanging = undefined;
 		},
 		waits: () => waits,
 	};
@@ -161,6 +171,18 @@ const dropWaits = (ada: Caller, askId: string) =>
 				socket.close(1012, "Loopback was updated.");
 			}
 		}),
+	);
+
+/** How many of the ask's wait sockets are open in its store, each an agent waiting to it. */
+const openWaits = (ada: Caller, askId: string) =>
+	Effect.promise(() =>
+		runInDurableObject(
+			personStub(ada.space, ada.actor.id),
+			(_object, state) =>
+				state
+					.getWebSockets(`wait:${askId}`)
+					.filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN).length,
+		),
 	);
 
 const answer = (ada: Caller, askId: string) =>
@@ -335,6 +357,51 @@ describe("a wait whose store goes away", LIMIT, () => {
 
 			expect(yield* Fiber.join(asked)).toMatchObject({ outcome: "waiting", askId });
 			expect(stores.waits()).toBe(tried);
+		}),
+	);
+
+	it.effect(
+		"gives up a try that neither opens nor fails, and closes the socket that comes of it late",
+		() =>
+			Effect.gen(function* () {
+				const stores = leavingStores();
+				const hearer = hearing();
+				const { ada, asked, askId, done } = yield* asking(stores, hearer);
+
+				stores.hang();
+				yield* dropWaits(ada, askId);
+				const tried = stores.waits();
+				yield* pass(hearer, 60, done);
+				expect(done()).toBe(false);
+				// Each try takes ten seconds, and a pause of at most 7.5 comes before it.
+				expect(stores.waits() - tried).toBeGreaterThanOrEqual(3);
+				expect(longestSilence(hearer.heard, hearer.now())).toBeLessThanOrEqual(25);
+
+				// The store takes every one of them after all, the last still waited for.
+				stores.letThrough();
+				yield* pass(hearer, 20, done);
+				expect(yield* openWaits(ada, askId)).toBe(1);
+
+				yield* answer(ada, askId);
+				yield* pass(hearer, 10, done);
+				expect(yield* Fiber.join(asked)).toMatchObject({ outcome: "replied", askId });
+			}),
+	);
+
+	it.effect("gives such a try no longer than its budget leaves", () =>
+		Effect.gen(function* () {
+			const stores = leavingStores();
+			// In the system's time, as a wait counts its budget.
+			const hearer = hearing(2000);
+			const { ada, askId, done } = yield* asking(stores, hearer);
+
+			stores.hang();
+			yield* dropWaits(ada, askId);
+			const tried = stores.waits();
+			// Two tries at most of two seconds each, and the short pauses before them, not one of ten.
+			yield* pass(hearer, 6, done);
+			expect(stores.waits() - tried).toBeGreaterThanOrEqual(2);
+			stores.letThrough();
 		}),
 	);
 

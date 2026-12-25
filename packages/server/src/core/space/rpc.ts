@@ -256,6 +256,9 @@ const spaces = storeCalls(RESTART_REASON, (cause) => new SpaceUnreachable({ caus
  */
 export const callSpace = spaces.reach;
 
+/** Opens a socket to a space, as `callSpace` sends a call that is safe to run twice (`storeCalls`). */
+export const openSpace = spaces.open;
+
 /**
  * A typed client builder for one kind of store, over its operations table: `idempotent` names the
  * operations that are safe to run twice, and `briefly` those of them that aren't once some time has

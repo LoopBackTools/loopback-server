@@ -1088,6 +1088,13 @@ same call named as the next move, which rejoins the ask. The core notes it as a 
 same way, since each of those calls is safe to run twice. A task's check (`heldTask`) opens its socket once,
 and is answered as a plain look where it can't.
 
+A try that neither opens nor fails is given up after ten seconds (`openSocket`, `src/restart.ts`), or
+sooner where the call has less time left, and counts as one that failed. That limit holds for every socket
+to a store: an agent's wait, an inbox's, and both kinds on a Messages board. An inbox's or a board's live
+socket isn't tried again after it, as its client connects again by itself. Giving a try up doesn't stop it
+from reaching the store, which would then count an agent as waiting, so a socket that opens too late is
+closed as it comes.
+
 ### A request's body
 
 The edge takes in each request's body once, whole, before anything reads it (`takeIn`,

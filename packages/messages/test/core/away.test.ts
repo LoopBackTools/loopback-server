@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Duration, Effect, Fiber } from "effect";
+import { Cause, Deferred, Duration, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { Page } from "../../src/contract/schema.ts";
-import { holdWait, WaitUnavailable } from "../../src/core/waiting.ts";
+import { boardSocket } from "../../src/core/core.ts";
+import { StoreUnanswered } from "../../src/core/rpc.ts";
+import { holdCheck, holdWait, openWait, WaitUnavailable } from "../../src/core/waiting.ts";
 import type { Waiter } from "../../src/core/waiting.ts";
 import type { Wait } from "../../src/rpc/index.ts";
 
@@ -48,21 +50,22 @@ const leavingBoard = (budgetMs = 49_000) => {
 		},
 	};
 
-	const open = Effect.suspend(() => {
-		opens += 1;
+	const open = () =>
+		Effect.suspend(() => {
+			opens += 1;
 
-		if (isAway) {
-			return Effect.fail(new WaitUnavailable({ cause: "Network connection lost." }));
-		}
+			if (isAway) {
+				return Effect.fail(new WaitUnavailable({ cause: "Network connection lost." }));
+			}
 
-		if (came) {
-			return Effect.succeed<Waiter>({ next: Effect.succeed("wake"), ping: Effect.void });
-		}
+			if (came) {
+				return Effect.succeed<Waiter>({ next: Effect.succeed("wake"), ping: Effect.void });
+			}
 
-		dropped = Deferred.makeUnsafe<"wake" | "closed">();
+			dropped = Deferred.makeUnsafe<"wake" | "closed">();
 
-		return Effect.succeed<Waiter>({ next: Deferred.await(dropped), ping: Effect.void });
-	});
+			return Effect.succeed<Waiter>({ next: Deferred.await(dropped), ping: Effect.void });
+		});
 
 	const look = Effect.sync(() => {
 		looks += 1;
@@ -168,6 +171,83 @@ describe("a held wait whose board goes away", { timeout: 30_000 }, () => {
 			expect(yield* Fiber.join(held)).toEqual(EMPTY);
 			expect(board.opens()).toBe(tried);
 			expect(board.looks()).toBe(0);
+		}),
+	);
+});
+
+/** A board that neither takes a socket nor refuses it. */
+const never = () => new Promise<Response>(() => {});
+
+const WAITS_FOR = {
+	name: "reviewer",
+	epoch: 1,
+	person: "ada",
+	after: 7,
+	everything: false,
+	label: null,
+};
+
+describe("a socket to a board that neither opens nor fails", () => {
+	it.effect("is given up by a wait after ten seconds, or after what its call has left", () =>
+		Effect.gen(function* () {
+			for (const [within, after] of [
+				[60_000, 10],
+				[3000, 3],
+			] as const) {
+				const opening = yield* Effect.forkChild(Effect.scoped(openWait(never, WAITS_FOR, within)));
+
+				yield* TestClock.adjust(Duration.seconds(after - 1));
+				expect(opening.pollUnsafe()).toBeUndefined();
+				yield* TestClock.adjust(Duration.seconds(1));
+
+				const exit = yield* Fiber.await(opening);
+				expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(WaitUnavailable);
+			}
+		}),
+	);
+
+	it.effect("is given up by a live socket after ten seconds", () =>
+		Effect.gen(function* () {
+			const opening = yield* Effect.forkChild(boardSocket(never));
+
+			yield* TestClock.adjust(Duration.seconds(9));
+			expect(opening.pollUnsafe()).toBeUndefined();
+			yield* TestClock.adjust(Duration.seconds(1));
+
+			const exit = yield* Fiber.await(opening);
+			expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(StoreUnanswered);
+		}),
+	);
+
+	it.effect("is given no longer than its call has left, by a held wait and by a check alike", () =>
+		Effect.gen(function* () {
+			const given: Array<number> = [];
+
+			const open = (within: number) => {
+				given.push(within);
+
+				return Effect.fail(new WaitUnavailable({ cause: "Network connection lost." }));
+			};
+
+			const wait: Wait = { budgetMs: 300, keepAliveMs: 100, progress: async () => {} };
+
+			const held = yield* Effect.forkChild(
+				holdWait(wait, {
+					open,
+					look: Effect.succeed(EMPTY),
+					ended: Effect.succeed(EMPTY),
+					after: 7,
+				}),
+			);
+
+			yield* settling;
+			yield* Fiber.interrupt(held);
+			yield* holdCheck(wait, open, Effect.void, undefined);
+
+			// A held wait's own time and the second it keeps back, and a check's own time alone.
+			expect(given[0]).toBeGreaterThan(1000);
+			expect(given[0]).toBeLessThanOrEqual(1300);
+			expect(given.at(-1)).toBe(300);
 		}),
 	);
 });

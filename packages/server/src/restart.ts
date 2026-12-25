@@ -220,11 +220,63 @@ export interface StubOptions extends DurableObjectNamespaceGetDurableObjectOptio
 export const OURS_ALONE: StubOptions = { retry: { maxRetries: 0 } };
 
 /**
+ * How long one try at opening a socket to a store may take, in ms. A store that is there answers an
+ * upgrade within moments, and one that can't be reached refuses it, so this ends the try that does
+ * neither: whoever asked hears nothing while it hangs, and a client gives up after 60 s of silence.
+ */
+export const OPENS_WITHIN_MS = 10_000;
+
+/**
+ * Lets go of what a store answered an upgrade with once nobody waited for it any more. A socket it took
+ * is closed, as the store would otherwise count somebody on it, such as an agent still waiting.
+ */
+const letGo = async (answer: Response) => {
+	answer.webSocket?.accept();
+	answer.webSocket?.close(1000, "Opened too late.");
+	await answer.body?.cancel();
+};
+
+/**
+ * One try at opening a socket to a store, as `send` makes it, given up after `OPENS_WITHIN_MS`, or after
+ * `within` ms where its caller has less time left: it fails as `refused` makes it, as one the platform
+ * rejected does. A try given up may still reach the store, so what it answers then is let go of. It
+ * isn't cancelled by a signal, which would leave the socket the store goes on to take open there.
+ */
+export const openSocket = <E>(
+	send: () => Promise<Response>,
+	refused: (cause: unknown) => E,
+	within: number = OPENS_WITHIN_MS,
+): Effect.Effect<Response, E> =>
+	Effect.suspend(() => {
+		let opening: Promise<Response> | undefined;
+
+		return Effect.tryPromise({
+			try: () => {
+				opening = send();
+
+				return opening;
+			},
+			catch: refused,
+		}).pipe(
+			Effect.onInterrupt(() =>
+				Effect.sync(() => {
+					// One that failed after all, or whose answer can't be let go of, has nobody left to tell.
+					opening?.then(letGo).catch(() => {});
+				}),
+			),
+			Effect.timeoutOrElse({
+				duration: Math.max(0, Math.min(within, OPENS_WITHIN_MS)),
+				orElse: () => Effect.fail(refused(new Error("A store's socket didn't open in time."))),
+			}),
+		);
+	});
+
+/**
  * How code calls one kind of store, the inbox's spaces or Messages' boards and directories: `reason`
  * is what such a store aborts with as it restarts onto newer code (`restartReason`), and `unanswered`
  * makes the defect a call it never answered dies with, from what the platform last rejected it with,
  * or the `Outdated` a store went on refusing it with: the server's `SpaceUnreachable`, Messages'
- * `StoreUnanswered`. Every call to every store is made by these two, so each retries the same
+ * `StoreUnanswered`. Every call to every store is made by these three, so each retries the same
  * refusals, within the same bound.
  *
  * - `reach` sends one call. `send` must reach the store on a fresh stub each time it runs, since
@@ -248,33 +300,48 @@ export const OURS_ALONE: StubOptions = { retry: { maxRetries: 0 } };
  *   as `Outdated`, from newer code than its own, ran nothing, so it is made again, whatever it is,
  *   until the store is on the new code (`OUTDATED_RETRY`); one it still refuses so once the tries are
  *   spent was never answered on its merits, and is the defect too.
+ * - `open` opens a socket, as `reach` sends a call that is safe to run twice, each try given up after
+ *   `OPENS_WITHIN_MS` (`openSocket`). One given up isn't tried again: the store is there and doesn't
+ *   answer, and whoever follows it by a socket opens it again itself.
  */
 export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error) => {
 	/** Whether a call the object refused may be tried again, for a call that is safe to run twice. */
 	const retryable = ({ cause }: Refused) =>
 		platformRetryable(cause) || (marksOf(cause)?.overloaded !== true && isRestart(cause, reason));
 
-	const reach = <A>(
-		send: (options: StubOptions | undefined) => Promise<A>,
-		safeTwice: SafeTwice,
-	): Effect.Effect<A> => {
-		const ours = safeTwice !== false;
-
-		const once = Effect.tryPromise({
-			try: () => send(ours ? OURS_ALONE : undefined),
-			catch: (cause) => new Refused({ cause }),
-		});
-
+	/** Makes one try, `once`, again as `safeTwice` allows, and dies of what the last was refused with. */
+	const tried = <A>(once: Effect.Effect<A, Refused>, safeTwice: SafeTwice): Effect.Effect<A> => {
 		const again = {
 			schedule: RETRY,
 			times: safeTwice === "briefly" ? TIMES_BRIEFLY : TIMES,
 			while: retryable,
 		};
 
-		return (ours ? Effect.retry(once, again) : once).pipe(
+		return (safeTwice === false ? once : Effect.retry(once, again)).pipe(
 			Effect.catchTag("Refused", ({ cause }) => Effect.die(unanswered(cause))),
 		);
 	};
+
+	const reach = <A>(
+		send: (options: StubOptions | undefined) => Promise<A>,
+		safeTwice: SafeTwice,
+	): Effect.Effect<A> =>
+		tried(
+			Effect.tryPromise({
+				try: () => send(safeTwice === false ? undefined : OURS_ALONE),
+				catch: (cause) => new Refused({ cause }),
+			}),
+			safeTwice,
+		);
+
+	const open = (send: (options: StubOptions) => Promise<Response>): Effect.Effect<Response> =>
+		tried(
+			openSocket(
+				() => send(OURS_ALONE),
+				(cause) => new Refused({ cause }),
+			),
+			true,
+		);
 
 	const answer = <J, A, E>(
 		send: (options: StubOptions | undefined) => Promise<J>,
@@ -291,5 +358,5 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 			),
 		);
 
-	return { reach, answer };
+	return { reach, open, answer };
 };

@@ -30,6 +30,8 @@
   minutes, and then answers "No reply yet", with the same call as the next move, which rejoins the ask.
   A wait on a Messages board that goes away does the same for as long as its call is held, and then answers
   that nothing has come.
+- **A socket to a store that neither opens nor fails is given up after ten seconds.** An agent's wait then
+  tries again, and an inbox is told to connect again. Until now both hung for as long as the store did.
 
 ## [0.14.2] - 2026-12-25
 

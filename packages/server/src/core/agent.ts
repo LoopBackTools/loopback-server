@@ -358,7 +358,7 @@ const replyTo = Effect.fnUntraced(
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
 					const waiter = yield* Effect.catchTag(
-						spaces.wait(caller.space, caller.actor.id, askId, turn, call),
+						spaces.wait(caller.space, caller.actor.id, askId, turn, call, until - Date.now()),
 						"AskNotFound",
 						// An upgrade's refusal is its status alone: the store's own read says whether it keeps
 						// the ask and can't show it now.
@@ -1382,12 +1382,13 @@ export const heldTask = Effect.fn("Agent.heldTask")(function* (
 	}
 
 	const { askId, turn } = found.value;
+	const until = Date.now() + budget;
 	const scope = yield* Scope.make();
 	const close = Scope.close(scope, Exit.void);
 
 	// Under the task's name, so its cancel reaches this socket.
 	const opened = yield* (yield* Spaces)
-		.wait(caller.space, caller.actor.id, askId, turn, taskCall(askId, turn))
+		.wait(caller.space, caller.actor.id, askId, turn, taskCall(askId, turn), budget)
 		.pipe(Effect.provideService(Scope.Scope, scope), Effect.option);
 
 	// A wait that can't open is followed as an older edge's plain poll is, with its lease.
@@ -1398,7 +1399,6 @@ export const heldTask = Effect.fn("Agent.heldTask")(function* (
 	}
 
 	const waiter = opened.value;
-	const until = Date.now() + budget;
 	let step = 0;
 
 	/** Whether the caller is still there: its edge's `progress` rejects once it has gone. */
@@ -1409,7 +1409,7 @@ export const heldTask = Effect.fn("Agent.heldTask")(function* (
 		return Effect.map(Effect.exit(Effect.tryPromise(() => wait.progress(lap))), Exit.isSuccess);
 	});
 
-	for (let left = budget; left > 0; left = until - Date.now()) {
+	for (let left = until - Date.now(); left > 0; left = until - Date.now()) {
 		const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 
 		if (Option.isSome(said)) {
