@@ -1,15 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { PermissionInput, Reply } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
-import { askQuestion } from "../../src/core/agent.ts";
+import { askPermission, askQuestion } from "../../src/core/agent.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { CORE } from "../../src/log/server.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { loggerLayer } from "../../src/log/index.ts";
-import type { Caller, Wait } from "../../src/rpc/index.ts";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc/index.ts";
 import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { caller, callerFor } from "./caller.ts";
@@ -39,10 +40,13 @@ const lost = () =>
 /**
  * The core's own stores, a person's reached through stubs a test takes away: while it has, every wait
  * is rejected, and every call `calls` holds, as the platform rejects one whose connection is lost. Or it
- * has every wait hang, neither opening nor failing, until it lets them all reach the store after all.
+ * loses only what the store answers those calls, each run there by then. Or it has every wait hang,
+ * neither opening nor failing, until it lets them all reach the store after all.
  */
 const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 	let away = false;
+	let losing = false;
+	let lostAnswers = 0;
 	let waits = 0;
 	let hanging: PromiseWithResolvers<void> | undefined;
 
@@ -67,8 +71,21 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 				};
 
 				return {
-					call: (operation: string, ...args: Array<unknown>) =>
-						away && calls(operation) ? lost() : stub.call(operation, ...args),
+					call: async (operation: string, ...args: Array<unknown>) => {
+						if (away && calls(operation)) {
+							return lost();
+						}
+
+						const answered = await stub.call(operation, ...args);
+
+						if (losing && calls(operation)) {
+							lostAnswers += 1;
+
+							return lost();
+						}
+
+						return answered;
+					},
 					fetch: async (request: Request) => {
 						waits += 1;
 						await hanging?.promise;
@@ -85,8 +102,12 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 		leave: () => {
 			away = true;
 		},
+		loseAnswers: () => {
+			losing = true;
+		},
 		comeBack: () => {
 			away = false;
+			losing = false;
 		},
 		hang: () => {
 			hanging = Promise.withResolvers();
@@ -96,6 +117,7 @@ const leavingStores = (calls: (operation: string) => boolean = () => true) => {
 			hanging = undefined;
 		},
 		waits: () => waits,
+		lostAnswers: () => lostAnswers,
 	};
 };
 
@@ -185,17 +207,15 @@ const openWaits = (ada: Caller, askId: string) =>
 		),
 	);
 
-const answer = (ada: Caller, askId: string) =>
+const I_AM: Reply = {
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: [], text: "I am" }],
+};
+
+const answer = (ada: Caller, askId: string, reply = I_AM) =>
 	Effect.promise(async () => {
-		const replied = await core().Asks_reply(ada, {
-			id: askId,
-			owner: ada.actor.id,
-			reply: {
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "1", selected: [], text: "I am" }],
-			},
-		});
+		const replied = await core().Asks_reply(ada, { id: askId, owner: ada.actor.id, reply });
 
 		expect(replied.status).toBe(200);
 	});
@@ -204,13 +224,33 @@ const answer = (ada: Caller, askId: string) =>
 const longestSilence = (heard: ReadonlyArray<number>, end: number) =>
 	Math.max(...[...heard, end].map((at, index) => at - (heard[index - 1] ?? at)));
 
-/** An agent's question, asked over `stores` and waited on, and the ask it opened. */
-const asking = (stores: ReturnType<typeof leavingStores>, hearer: Hearing) =>
+/** How the person's replies on an ask stand in its store: handed to the agent or not, and as which prompt's. */
+const handedOver = (ada: Caller, askId: string) =>
+	Effect.promise(() =>
+		runInDurableObject(personStub(ada.space, ada.actor.id), (_object, state) =>
+			state.storage.sql
+				.exec(
+					`SELECT delivered_at IS NOT NULL AS delivered, prompt_id AS prompt
+					FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq`,
+					askId,
+				)
+				.toArray(),
+		),
+	);
+
+const question = (ada: Caller, wait: Wait) => askQuestion(ada, QUESTION, undefined, wait);
+
+/** What an agent asks over `stores` and waits on, a question unless `ask` says other, and the ask it opened. */
+const asking = (
+	stores: ReturnType<typeof leavingStores>,
+	hearer: Hearing,
+	ask: (ada: Caller, wait: Wait) => Effect.Effect<AskOutcome, never, Spaces> = question,
+) =>
 	Effect.gen(function* () {
 		const ada = callerFor("ada", crypto.randomUUID());
 		let isDone = false;
 
-		const asked = yield* askQuestion(ada, QUESTION, undefined, hearer.wait).pipe(
+		const asked = yield* ask(ada, hearer.wait).pipe(
 			Effect.provide([stores.layer, loggerLayer(CORE)]),
 			Effect.ensuring(
 				Effect.sync(() => {
@@ -420,6 +460,73 @@ describe("a wait whose store goes away", LIMIT, () => {
 			yield* pass(hearer, 10, done);
 
 			expect(yield* Fiber.join(asked)).toMatchObject({ outcome: "replied", askId });
+		}),
+	);
+
+	// The store has it down as handed over by then, so the reply is lost for good unless the wait, opened
+	// again, is told that it is there, finds it though it was handed over, and may hand it over once more.
+	it.effect(
+		"brings the reply where only the store's word is lost that it was noted as handed over",
+		() =>
+			Effect.gen(function* () {
+				const stores = leavingStores((operation) => operation === "markDelivered");
+				const hearer = hearing();
+				const { ada, asked, askId, done } = yield* asking(stores, hearer);
+
+				stores.loseAnswers();
+				yield* answer(ada, askId);
+				yield* pass(hearer, 30, done);
+				expect(done()).toBe(false);
+				expect(yield* handedOver(ada, askId)).toEqual([{ delivered: 1, prompt: null }]);
+				// More than one call is tried for: the wait has opened again and taken the reply again.
+				expect(stores.lostAnswers()).toBeGreaterThan(7);
+
+				stores.comeBack();
+				yield* pass(hearer, 10, done);
+				expect(yield* Fiber.join(asked)).toMatchObject({
+					outcome: "replied",
+					askId,
+					reply: { answers: [{ question: "1", selected: [], text: "I am" }] },
+				});
+			}),
+	);
+
+	it.effect("brings a named prompt its Allow where that same word is lost", () =>
+		Effect.gen(function* () {
+			const stores = leavingStores((operation) => operation === "markDelivered");
+			const hearer = hearing();
+
+			const prompt: PermissionInput = {
+				tool: "Bash",
+				input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+				session: "session-1",
+				cwd: "/Users/ada/projects/waits-test",
+				agent: "",
+				promptId: crypto.randomUUID(),
+			};
+
+			const { ada, asked, askId, done } = yield* asking(stores, hearer, (asker, wait) =>
+				askPermission(asker, prompt, "claude-code 2.1.327", wait),
+			);
+
+			stores.loseAnswers();
+			yield* answer(ada, askId, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Allow"] }],
+			});
+			yield* pass(hearer, 30, done);
+			expect(done()).toBe(false);
+			expect(yield* handedOver(ada, askId)).toEqual([{ delivered: 1, prompt: prompt.promptId }]);
+			expect(stores.lostAnswers()).toBeGreaterThan(7);
+
+			stores.comeBack();
+			yield* pass(hearer, 10, done);
+			expect(yield* Fiber.join(asked)).toMatchObject({
+				outcome: "replied",
+				askId,
+				message: expect.stringContaining('"behavior":"allow"'),
+			});
 		}),
 	);
 });
