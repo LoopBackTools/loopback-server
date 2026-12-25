@@ -662,11 +662,12 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 */
 	async erase(): Promise<void> {
 		await this.#runtime.empty({
-			stuck: () => {
+			stuck: (cause) => {
 				write.error(
 					EVENTS.eraseStuck,
 					"What a board was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
 					{},
+					cause,
 				);
 			},
 			first: async () => {

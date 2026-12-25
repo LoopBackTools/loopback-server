@@ -145,6 +145,9 @@ export class ContentInvalid extends Schema.TaggedError<ContentInvalid>()("Conten
  * The workspace is being erased, or the person a write is for or from is being removed from it: its
  * store registers no one new, and writes nothing more for them, until it is done, so no person's
  * store can join the registry the erasure is working through, nor come back while their removal is.
+ *
+ * Whoever hears it takes it for gone, and it is said while an erasure runs that may yet fail. So every
+ * erasure, and every removal, has to be one that is run again until it is through.
  */
 export class SpaceErasing extends Schema.TaggedError<SpaceErasing>()("SpaceErasing", {}) {}
 

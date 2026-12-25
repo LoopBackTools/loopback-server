@@ -629,11 +629,12 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		let undrained: (() => void) | undefined;
 
 		const erased = await this.#runtime.empty({
-			stuck: () => {
+			stuck: (cause) => {
 				write.error(
 					EVENTS.eraseStuck,
 					"What a store was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
 					{ "loopback.store.ref": this.#kind.ref, "loopback.erasure.retries": true },
+					cause,
 				);
 			},
 			first: async (runtime) => {

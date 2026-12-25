@@ -1,12 +1,13 @@
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { Effect, Exit, Scheduler } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Scheduler } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { admitHook, runInStore } from "../../src/core/space/object.ts";
 import { IdentityStore } from "../../src/core/space/outbox-store.ts";
 import { Rooms } from "../../src/core/space/rooms.ts";
+import { transaction } from "../../src/core/space/storage.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { platformRetryable } from "../../src/restart.ts";
-import { STUCK_REASON } from "../../src/runtime.ts";
+import { STUCK_REASON, StoreRuntime } from "../../src/runtime.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { drain, personClientFor, personStub, spaceClientFor } from "./stores.ts";
 import { failRoomBookkeeping } from "./worker.ts";
@@ -316,6 +317,52 @@ describe("a store erased while it is doing something else", () => {
 	}, 60_000);
 });
 
+describe("a store whose services fail as they end", () => {
+	it("is reset too, with nothing deleted, and says what they failed with: it would have none to run in", async () => {
+		const did: Array<string> = [];
+		const failed = new Error("Its services failed as they ended.");
+		let cause: unknown;
+		let refused = "";
+
+		await runInDurableObject(fresh().stub, async (_object, state) => {
+			Object.assign(state, { abort: (reason: string) => did.push(reason) });
+			const started = Promise.withResolvers<void>();
+
+			const runtime = new StoreRuntime(
+				state,
+				() =>
+					ManagedRuntime.make(Layer.effectDiscard(Effect.addFinalizer(() => Effect.die(failed)))),
+				async (services) => {
+					await services.runPromise(Effect.void);
+					started.resolve();
+				},
+			);
+
+			await started.promise;
+
+			try {
+				await runtime.empty({
+					stuck: (why) => {
+						cause = why;
+					},
+					first: async () => {
+						did.push("went on");
+
+						return true;
+					},
+					emptied: () => did.push("emptied"),
+				});
+			} catch (error) {
+				refused = String(error);
+			}
+		});
+
+		expect(refused).toContain(STUCK_REASON);
+		expect(did).toEqual([STUCK_REASON]);
+		expect(cause).toBe(failed);
+	});
+});
+
 describe("the alarm of a store being erased", () => {
 	it("is set no more once the store is empty, though it was running as the erasure began, and nothing wakes it later", async () => {
 		const { space, stub } = await holding();
@@ -405,4 +452,46 @@ describe("a store learning whose it is while it is doing something else", () => 
 
 		expect(wrong).toEqual([]);
 	}, 170_000);
+
+	it("learns it while something else is paused with its turn at the storage", async () => {
+		const { space, ada, stub } = fresh();
+		let closings = 0;
+
+		// The store lets one at a time at its storage. Where a reader pauses with its turn, by luck alone,
+		// moves with the code, so this one has its turn, and pauses, just as the store stops taking calls.
+		await runInDurableObject(stub, (object: Person, state) => {
+			const closing = state.blockConcurrencyWhile.bind(state);
+
+			Object.assign(state, {
+				blockConcurrencyWhile: async <T>(work: () => Promise<T>) => {
+					const turn = Promise.withResolvers<void>();
+
+					void object[runInStore](
+						transaction(
+							Effect.andThen(
+								Effect.sync(() => turn.resolve()),
+								Effect.sleep(50),
+							),
+						),
+					);
+
+					await turn.promise;
+					closings += 1;
+
+					return closing(work);
+				},
+			});
+		});
+
+		const { how, ms } = await timed(run(open(ada)));
+
+		expect(closings).toBe(1);
+		expect(how).toBe("done");
+		expect(ms).toBeLessThan(AT_ONCE_MS);
+		expect(
+			await runInDurableObject(stub, (_object, state) =>
+				state.storage.sql.exec("SELECT space, person FROM identity").toArray(),
+			),
+		).toEqual([{ space, person: "ada" }]);
+	}, 60_000);
 });

@@ -25,13 +25,16 @@ import type { ManagedRuntime } from "effect";
  */
 const END_MS = 10_000;
 
-/** What a store aborts with when what it was doing doesn't end (`END_MS`). */
+/** What a store aborts with when what it was doing doesn't end, in time (`END_MS`) or without failing. */
 export const STUCK_REASON = "What this store was doing didn't end as it was erased: resetting it.";
 
 /** What emptying a store asks of it, each step in the order it runs. */
 export interface Emptying<R> {
-	/** What it was doing hasn't ended, so it is reset, with nothing deleted: for the store's log. */
-	readonly stuck: () => void;
+	/**
+	 * What it was doing hasn't ended, or failed to (`cause`), so it is reset, with nothing deleted: for
+	 * the store's log.
+	 */
+	readonly stuck: (cause?: unknown) => void;
 	/**
 	 * What must be done while the store still holds its data, in the services handed to it, which are its
 	 * own: whether to go on. Answering false deletes nothing, and the store carries on in them.
@@ -121,11 +124,15 @@ export class StoreRuntime<R> {
 		const before = this.#current;
 		this.#current = undefined;
 
-		if (before !== undefined && !(await endedInTime(before.dispose()))) {
-			stuck();
-			this.#ctx.abort(STUCK_REASON);
+		if (before !== undefined) {
+			const ending = await endingOf(before.dispose());
 
-			throw new Error(STUCK_REASON);
+			if (!ending.ended) {
+				stuck(ending.cause);
+				this.#ctx.abort(STUCK_REASON);
+
+				throw new Error(STUCK_REASON);
+			}
 		}
 
 		return this.#ctx.blockConcurrencyWhile(async () => {
@@ -151,13 +158,30 @@ export class StoreRuntime<R> {
 	}
 }
 
-/** Whether `ending` ended within `END_MS`. */
-const endedInTime = async (ending: Promise<void>): Promise<boolean> => {
-	const { promise: late, resolve } = Promise.withResolvers<boolean>();
-	const timer = setTimeout(() => resolve(false), END_MS);
+/** Whether what a store was doing ended, and what it failed with where it did fail. */
+interface Ending {
+	readonly ended: boolean;
+	readonly cause?: unknown;
+}
+
+/** How `ending` came out: one that failed has not ended. */
+const outcomeOf = async (ending: Promise<void>): Promise<Ending> => {
+	try {
+		await ending;
+
+		return { ended: true };
+	} catch (error) {
+		return { ended: false, cause: error };
+	}
+};
+
+/** How `ending` came out within `END_MS`: one still at it then has not ended. */
+const endingOf = async (ending: Promise<void>): Promise<Ending> => {
+	const { promise: late, resolve } = Promise.withResolvers<Ending>();
+	const timer = setTimeout(() => resolve({ ended: false }), END_MS);
 
 	try {
-		return await Promise.race([ending.then(() => true), late]);
+		return await Promise.race([outcomeOf(ending), late]);
 	} finally {
 		clearTimeout(timer);
 	}

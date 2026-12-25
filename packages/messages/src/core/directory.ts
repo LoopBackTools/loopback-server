@@ -399,11 +399,12 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 	 */
 	async erase(): Promise<void> {
 		await this.#runtime.empty({
-			stuck: () => {
+			stuck: (cause) => {
 				log(MESSAGES_CORE).error(
 					EVENTS.eraseStuck,
 					"What a directory was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
 					{},
+					cause,
 				);
 			},
 			first: async () => true,
