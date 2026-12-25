@@ -14,6 +14,16 @@
 - **Erasing a person's store no longer has to delete all their threads' rooms in the 30 seconds** the platform
   gives a store that takes no other call. Those finished, which are nearly all, go before that, while it still
   answers.
+- **Erasing a store no longer gets stuck for 30 seconds** on something the store was doing as it began. That
+  could be paused halfway, and couldn't go on while the store took no calls, so the erasure waited for it until
+  the platform reset the store and it was asked for again. A store now ends what it is doing first, and only
+  then stops taking calls. A call that reaches it meanwhile is refused at once, to be made again, and one that
+  asks a person's store is told it is being erased. This holds for a person's store, a workspace's, a board of
+  Messages and its directory, and a person's store that learns whose it is no longer waits that way either.
+  What doesn't end within 10 seconds is logged, as `core.erase_stuck` or `messages.erase_stuck`, and the store
+  resets itself with nothing deleted, for the erasure to run again.
+- **`@loopbacktools/server/runtime` is new:** what a store runs in, and how it is emptied (`StoreRuntime`), for
+  the packages built on the server. A deployment needs nothing from it.
 - **A deployment's `/llms.txt` says how to connect Codex,** beside Claude Code: with the Loopback plugin for
   it, whether the deployment's agents sign in with OAuth or send a token. The plugin's own MCP server is hosted
   Loopback's, so any other deployment's goes into the person's `~/.codex/config.toml`, and the text has the

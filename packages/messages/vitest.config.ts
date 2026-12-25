@@ -77,7 +77,7 @@ export default defineConfig({
 					include: ["test/core/**/*.test.ts"],
 					setupFiles: ["./test/core/setup.ts"],
 					testTimeout: TEST_TIMEOUT_MS,
-					maxWorkers: 16,
+					maxWorkers: 17,
 					sequence: { groupOrder: 0 },
 				},
 			},

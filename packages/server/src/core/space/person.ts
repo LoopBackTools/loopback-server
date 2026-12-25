@@ -7,13 +7,15 @@ import { goneJob } from "./gone.ts";
 import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import {
-	Store,
 	admitHook,
+	aloneInStore,
+	erasingHook,
 	forgetHook,
 	jobsHook,
 	portsLayer,
 	readyHook,
 	runInStore,
+	Store,
 } from "./object.ts";
 import type { HostPorts, Runs, Space } from "./object.ts";
 import { page } from "./operations.ts";
@@ -264,8 +266,8 @@ export class Person extends Store<PersonServices> {
 	 * registration, and this store learns nothing: the call fails, and the next one tries again.
 	 */
 	async #learn(name: Required<StoreName>): Promise<void> {
-		// A throw out of `blockConcurrencyWhile` resets the object, so a refusal is handed out instead.
-		const refused = await this.ctx.blockConcurrencyWhile(async () => {
+		// A throw while it runs alone resets the object, so a refusal is handed out instead.
+		const refused = await this[aloneInStore](async (runtime) => {
 			if (this.#known.name !== undefined) {
 				return undefined;
 			}
@@ -274,7 +276,7 @@ export class Person extends Store<PersonServices> {
 			this.#known.name = name;
 
 			try {
-				await this[runInStore](
+				await runtime.runPromise(
 					Effect.gen(function* () {
 						const word = yield* (yield* Workspace).register(name.person);
 
@@ -284,6 +286,14 @@ export class Person extends Store<PersonServices> {
 						}
 
 						yield* (yield* IdentityStore).record(name);
+					}),
+				);
+
+				// The store's own services may keep in memory that it wasn't paused. This reads no storage, so
+				// it ends as it begins, and waits for nothing here.
+				await this[runInStore](
+					Effect.gen(function* () {
+						yield* (yield* PauseStore).forget;
 					}),
 				);
 
@@ -302,5 +312,10 @@ export class Person extends Store<PersonServices> {
 
 	protected override [forgetHook](): void {
 		this.#known.name = undefined;
+	}
+
+	/** Its person is being removed, or their workspace erased, as a call it can't learn from is told. */
+	protected override [erasingHook](): SpaceErasing {
+		return new SpaceErasing();
 	}
 }

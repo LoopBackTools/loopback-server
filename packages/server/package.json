@@ -24,6 +24,7 @@
 		"./release": "./src/release/index.ts",
 		"./restart": "./src/restart.ts",
 		"./rpc": "./src/rpc/index.ts",
+		"./runtime": "./src/runtime.ts",
 		"./sockets": "./src/sockets.ts",
 		"./wire": "./src/rpc/wire.ts"
 	},
@@ -64,6 +65,10 @@
 			"./rpc": {
 				"types": "./dist/src/rpc/index.d.ts",
 				"default": "./dist/src/rpc/index.js"
+			},
+			"./runtime": {
+				"types": "./dist/src/runtime.d.ts",
+				"default": "./dist/src/runtime.js"
 			},
 			"./sockets": {
 				"types": "./dist/src/sockets.d.ts",

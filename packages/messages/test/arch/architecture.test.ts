@@ -131,6 +131,7 @@ const LAYERS: Layers = {
 			"cloudflare:workers",
 			"@loopbacktools/server/log",
 			"@loopbacktools/server/restart",
+			"@loopbacktools/server/runtime",
 			"@loopbacktools/server/sockets",
 		],
 	},

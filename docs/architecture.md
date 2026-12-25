@@ -27,7 +27,7 @@ line and how a store meets newer code.
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc/`, and the core knows nothing of the edge or the release check.
 
-## The 11 entry points of `server`
+## The 12 entry points of `server`
 
 | Entry point                       | Runs in          | What it is                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,6 +40,7 @@ reaches the core only through `rpc/`, and the core knows nothing of the edge or 
 | `@loopbacktools/server/names`     | any Worker       | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing.                                                                                                                                                                               |
 | `@loopbacktools/server/release`   | Node             | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.                                                                                                                                                                                           |
 | `@loopbacktools/server/restart`   | any Worker       | How a store meets newer code, and how each call to one is made (`buildOf`, `isLater`, `Outdated`, `OUTDATED_RETRY`, `RESTART_DELAY_MS`, `restarter`, `restartReason`, `isRestart`, `storeCalls`, `platformRetryable`, `alarmTime`, and the types `Calling` and `Running`), for the server's stores and Messages'.           |
+| `@loopbacktools/server/runtime`   | any Worker       | `StoreRuntime`: what a store runs in, and how it is emptied, or does something while it takes no calls (see "How a store is emptied"), for the server's stores and Messages'.                                                                                                                                               |
 | `@loopbacktools/server/sockets`   | any Worker       | `answerClose`: how a Durable Object's `webSocketClose` answers a socket's Close with one of its own (RFC 6455, section 5.5.1), with the client's code where it may be sent back and 1000 where it may not (section 7.4.1), for the server's stores and rooms, Messages' boards and Connect's stores. It imports nothing.    |
 | `@loopbacktools/server/composite` | any Worker, Node | The joined signature of RFC 10073, ML-DSA-87 with ECDSA P-384, good only where both halves are: pairs, signatures under a context, compact JWS, and halves made in two places. It imports nothing. A Worker needs the flag `webcrypto_modern_algorithms`, and Node 24.7 or later; anywhere else it answers `"unsupported"`. |
 
@@ -61,6 +62,32 @@ upload, relay and outbox stores, the projects of its agents' sessions (`space/se
 agents' waits on its asks (`space/waits.ts`), and the gone and
 hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
 its storage transactions and its host, and with none of the person's store's own.
+
+### How a store is emptied
+
+A store's services are built once, and everything it does runs in them. Emptying it, as its erasure
+does, ends them, deletes its storage and builds them afresh (`StoreRuntime.empty`,
+`src/runtime.ts`), in an order the platform's lock forces. While a Durable Object takes no calls
+(`blockConcurrencyWhile`), nothing that began before goes on: no timer set before it fires, and no
+answer asked for before it arrives. Effect pauses a fiber every 2,048 steps, wherever it is, by such a
+timer. So a store that waits in there for a fiber paused outside waits until the platform resets it,
+after 30 seconds. It can wait for one in two ways: ending its services waits for each of their fibers,
+and their SQL client lets one fiber at a time at the storage, so one paused with its turn keeps
+everyone else's. So:
+
+1. The store refuses whatever reaches it from now on, at once: a person's store as `SpaceErasing`,
+   and any other as `Outdated`, having run nothing, which its caller makes again. Nothing waits, as
+   what the store is doing may itself wait for that answer, by way of another store.
+2. It ends what it is doing, and waits for that, while it still takes events, so whatever is paused
+   goes on and ends. If that takes 10 seconds, the store resets itself with nothing deleted
+   (`core.erase_stuck`, or Messages' `messages.erase_stuck`), and the erasure is run again.
+3. Only then it takes no calls. It does what must be done while it holds its data, and deletes it, in
+   services made in there. If what must be done fails, it carries on with all it holds.
+4. It is an empty store. An alarm that was running sets none, and a call admitted before is refused.
+
+The same holds for anything else a store does while it takes no calls, as a person's store learning
+whose it is does: it runs in services of its own (`StoreRuntime.alone`). As a store starts, it has
+nothing under way, so its own do.
 
 A person's store keeps no index for search: a search reads its asks newest first, with their
 threads, at most the newest 20,000, and writes nothing (`docs/agent-tools.md`, "Recall"). Whether an
@@ -397,7 +424,7 @@ and nothing routes to it by a ref of its own.
   finish is ended all the same. The finished ones go before the store stops taking calls
   (`deleteFinishedRooms`), with its other calls between, as the platform gives a store that takes
   none 30 seconds (`blockConcurrencyWhile`) and a person may have thousands; what is left is deleted
-  then. A room it can't delete fails the erasure once every other room is ended, as rooms it can't
+  once the store has ended whatever it was doing (see "How a store is emptied"). A room it can't delete fails the erasure once every other room is ended, as rooms it can't
   list do (`core.rooms_unfinished`): it erases nothing, to be run again, both calls. A call to a
   room that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket
   admitted brings the room back to the thread's version. So is a read of it that fails for an
@@ -1265,7 +1292,7 @@ has their row's count raised, so the batch's taking leaves their new hint.
 **An erasure never fails or stops for the port, and waits on it at most about 11 s for each store.**
 Its hints would go with the stores, so each store, as it erases itself, hands everyone it holds due
 to the port first, whether or not they are waiting out a back-off, best effort (`drainAttention`,
-inside the erase's `blockConcurrencyWhile`: ten seconds at most, and a second for a batch begun as
+while it takes no calls, see "How a store is emptied": ten seconds at most, and a second for a batch begun as
 they end). Whoever the port can't take, refuses, doesn't take in a batch that had a second of its
 own, or more than that time allows, is erased with the rest, counted in one line once they are gone
 (`core.attention_dropped`, naming the store, the workspace and how many): at `warn`, or at `error`

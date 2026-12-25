@@ -1,12 +1,13 @@
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-do";
-import { loggerLayer } from "@loopbacktools/server/log";
+import { log, loggerLayer } from "@loopbacktools/server/log";
 import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
+import { StoreRuntime } from "@loopbacktools/server/runtime";
 import { DurableObject } from "cloudflare:workers";
 import { Clock, Effect, Exit, Layer, ManagedRuntime, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { Boards, REVISION } from "../contract/schema.ts";
-import { MESSAGES_CORE } from "../log/index.ts";
+import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
 import { encodeExit, RESTART_REASON } from "./rpc.ts";
 import type { ExitJson, StoreStub } from "./rpc.ts";
 import { stored, transaction, Transactions } from "./storage.ts";
@@ -327,7 +328,7 @@ const operate = (
  * what it answered or what it died of, as a board's does, for its caller to log.
  */
 export class Directory extends DurableObject implements StoreStub<DirectoryOperation, Calling> {
-	#runtime: ManagedRuntime.ManagedRuntime<DirectoryServices, never>;
+	readonly #runtime: StoreRuntime<DirectoryServices>;
 
 	/**
 	 * Whether a call comes from newer code than the directory's own: a later revision of Messages'
@@ -345,10 +346,13 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 		this.#outdatedFor = restarter({ revision: REVISION, build: buildOf(env) }, () =>
 			this.ctx.abort(RESTART_REASON),
 		);
-		this.#runtime = this.#build();
 
-		// Build the runtime, migrations included, before the object takes any call.
-		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
+		// Built, migrations included, before the object takes any call.
+		this.#runtime = new StoreRuntime(
+			ctx,
+			() => this.#build(),
+			(runtime) => runtime.runPromise(Effect.void),
+		);
 	}
 
 	/** The directory's one runtime: its own SQLite, its schema migrated as it is built. */
@@ -377,21 +381,33 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 			return encodeExit(Exit.fail(new Outdated()));
 		}
 
-		return encodeExit(await this.#runtime.runPromiseExit(operate(operation, args)));
+		const running = this.#runtime.current;
+
+		// Being erased, it runs nothing: the caller asks again, and finds it empty.
+		if (running === undefined) {
+			return encodeExit(Exit.fail(new Outdated()));
+		}
+
+		return encodeExit(await running.runPromiseExit(operate(operation, args)));
 	}
 
 	/**
-	 * Deletes everything the directory holds, once the core has erased every board it knew. Erased, it
+	 * Deletes everything the directory holds, once the core has erased every board it knew: whatever it
+	 * is doing is ended first, and what reaches it meanwhile refused (`StoreRuntime.empty`). Erased, it
 	 * carries on as an empty directory, its schema applied afresh before it takes another call. Erasing
 	 * it again is safe.
 	 */
 	async erase(): Promise<void> {
-		await this.ctx.blockConcurrencyWhile(async () => {
-			const erased = this.#runtime;
-			await this.ctx.storage.deleteAll();
-			this.#runtime = this.#build();
-			await this.#runtime.runPromise(Effect.void);
-			await erased.dispose();
+		await this.#runtime.empty({
+			stuck: () => {
+				log(MESSAGES_CORE).error(
+					EVENTS.eraseStuck,
+					"What a directory was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
+					{},
+				);
+			},
+			first: async () => true,
+			emptied: () => {},
 		});
 	}
 }

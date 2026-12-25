@@ -14,7 +14,8 @@ import { SafeMessage } from "../../src/log/safe.ts";
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
  * from the contract. Inside it, the domain knows nothing else but the RPC's types, and the space (the
  * Durable Object and its operations) knows only the domain, the RPC's types, the line it writes,
- * how a store meets newer code (`src/restart.ts`), which Messages' stores share, and how a socket's
+ * how a store meets newer code (`src/restart.ts`) and is emptied (`src/runtime.ts`), which Messages'
+ * stores share, and how a socket's
  * Close is answered (`src/sockets.ts`), which Messages' and Connect's stores share.
  * `src/rpc` is what edges import, so it brings nothing of the core with it: its own files, the line's
  * leaf it carries its answers in, and Effect. `src/log` is the line the core writes, so it knows only
@@ -173,6 +174,7 @@ describe("the core's dependencies", () => {
 						"src/core/domain",
 						"src/log",
 						"src/restart.ts",
+						"src/runtime.ts",
 						"src/sockets.ts",
 					) ||
 					rpcTypes(each),

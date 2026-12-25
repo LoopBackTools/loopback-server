@@ -2,6 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { alarmTime, buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
 import type { Calling, Running } from "@loopbacktools/server/restart";
+import { StoreRuntime } from "@loopbacktools/server/runtime";
 import { answerClose } from "@loopbacktools/server/sockets";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -51,6 +52,13 @@ import { catchUp, opening, WaitTasks } from "./waits.ts";
 const started = Effect.flatMap(Recipients, (recipients) =>
 	Effect.flatMap(Transactions, (transactions) => transactions.run(recipients.start)),
 );
+
+/** What a board's operations run in, save what each call brings of its own. */
+type BoardRuns = Exclude<BoardServices, Caller | ThisBoard | Wakes>;
+
+/** What a wait's socket is refused with as the board is erased, for the core to open it again. */
+const beingErased = () =>
+	new Response("The board was erased as it opened the socket.", { status: 503 });
 
 /** The board's writer, for what it logs outside Effect, at its entry point. */
 const write = log(MESSAGES_CORE);
@@ -250,10 +258,7 @@ const portLayer = (port: Layer.Layer<ThreadCounts> | undefined): Layer.Layer<nev
  * (`fetch`), which let it hibernate.
  */
 export class Board extends DurableObject implements StoreStub<BoardOperation, BoardEnvelope> {
-	#runtime: ManagedRuntime.ManagedRuntime<
-		Exclude<BoardServices, Caller | ThisBoard | Wakes>,
-		never
-	>;
+	readonly #runtime: StoreRuntime<BoardRuns>;
 
 	/**
 	 * The workspace and the board this object is, read from the name it was reached by; none for an
@@ -320,21 +325,21 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		this.#lives = new Lives(ctx);
 		// A waiting core's keep-alive pings are answered without waking the board.
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-		this.#runtime = this.#build();
 
-		// Build the runtime, migrations included, then the board start's three bounded steps
-		// (`Recipients.start`), before the object takes any call: it projects nothing.
-		void ctx.blockConcurrencyWhile(() => this.#start());
+		// Built, migrations included, then the board start's three bounded steps (`Recipients.start`),
+		// before the object takes any call: it projects nothing.
+		this.#runtime = new StoreRuntime(
+			ctx,
+			() => this.#build(),
+			(runtime) => this.#start(runtime),
+		);
 	}
 
 	/**
 	 * The board's one runtime: its stores over its own SQLite, its schema migrated as it is built, and
 	 * what its operations need of the object, reading the clock the board reads.
 	 */
-	#build(): ManagedRuntime.ManagedRuntime<
-		Exclude<BoardServices, Caller | ThisBoard | Wakes>,
-		never
-	> {
+	#build(): ManagedRuntime.ManagedRuntime<BoardRuns, never> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
 
 		const services = Layer.mergeAll(
@@ -384,8 +389,8 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	 * data needs newer code (`floorAbove`), the start's steps (`started`). A test's board held at an
 	 * older schema, which has none of the tables either reads, runs neither.
 	 */
-	async #start(): Promise<void> {
-		await this.#runtime.runPromise(Effect.void);
+	async #start(runtime: ManagedRuntime.ManagedRuntime<BoardRuns, never>): Promise<void> {
+		await runtime.runPromise(Effect.void);
 
 		if (this[migrationsHook]() !== undefined) {
 			return;
@@ -394,7 +399,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		this.#refusing = floorAbove(this.ctx.storage.sql);
 
 		if (!this.#refusing) {
-			await this.#runtime.runPromise(started);
+			await runtime.runPromise(started);
 		}
 	}
 
@@ -438,9 +443,16 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			);
 		}
 
+		const running = this.#runtime.current;
+
+		// Being erased, it runs nothing: the caller asks again, and finds it empty.
+		if (running === undefined) {
+			return answerOf(operation, Exit.fail(new Outdated()));
+		}
+
 		return answerOf(
 			operation,
-			await this.#runtime.runPromiseExit(
+			await running.runPromiseExit(
 				operate(operation, args).pipe(
 					Effect.provideService(
 						Caller,
@@ -501,7 +513,13 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			return new Response("The wait's query can't be read.", { status: 400 });
 		}
 
-		const exit = await this.#runtime.runPromiseExit(
+		const running = this.#runtime.current;
+
+		if (running === undefined) {
+			return beingErased();
+		}
+
+		const exit = await running.runPromiseExit(
 			this.#waits.accept(waitFor.value, opening(waitFor.value)),
 		);
 
@@ -510,7 +528,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		}
 
 		if (Cause.hasInterruptsOnly(exit.cause)) {
-			return new Response("The board was erased as it opened the socket.", { status: 503 });
+			return beingErased();
 		}
 
 		write.error(EVENTS.socketFailed, "A board couldn't open a wait's socket", {}, exit.cause);
@@ -550,7 +568,13 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		// a board still catching up it reads past the checkpoint it would otherwise stop at.
 		const caughtUp = input.for === undefined ? Effect.void : catchUp;
 
-		const exit = await this.#runtime.runPromiseExit(
+		const running = this.#runtime.current;
+
+		if (running === undefined) {
+			return Response.json(answerOf("live", Exit.fail(new Outdated())));
+		}
+
+		const exit = await running.runPromiseExit(
 			Effect.andThen(
 				caughtUp,
 				Effect.flatMap(Following, (following) => following.open(input, until)),
@@ -594,9 +618,12 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			return;
 		}
 
-		const exit = await this.#runtime.runPromiseExit(alarm());
+		// On a board being erased it runs nothing, as one its erasure interrupts.
+		const exit = await (this.#runtime.current?.runPromiseExit(alarm()) ??
+			Promise.resolve(Exit.interrupt()));
 
-		if (Exit.isSuccess(exit)) {
+		// An erased board sets no alarm: it holds nothing for one.
+		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === true) {
 			return;
 		}
 
@@ -627,25 +654,30 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 	/**
 	 * Deletes everything the board holds, as its workspace's erasure does (docs/messages.md, "The
 	 * history"): its history and every table derived from it, its alarm, and its sockets, which are
-	 * closed. Erased, it carries on as an empty board, its schema applied afresh before it takes
-	 * another call, as the server's stores carry on (packages/server/src/core/space/object.ts). What
-	 * it held is gone from the live database at once. Erasing it again is safe: it deletes nothing
+	 * closed. Whatever it is doing is ended first, and what reaches it meanwhile refused
+	 * (`StoreRuntime.empty`). Erased, it carries on as an empty board, its schema applied afresh before
+	 * it takes another call, as the server's stores carry on (packages/server/src/core/space/object.ts).
+	 * What it held is gone from the live database at once. Erasing it again is safe: it deletes nothing
 	 * more.
 	 */
 	async erase(): Promise<void> {
-		await this.ctx.blockConcurrencyWhile(async () => {
-			// One closing or closed already is left as it is, as `close` leaves it.
-			for (const socket of this.ctx.getWebSockets()) {
-				socket.close(1000, "The board was erased.");
-			}
+		await this.#runtime.empty({
+			stuck: () => {
+				write.error(
+					EVENTS.eraseStuck,
+					"What a board was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
+					{},
+				);
+			},
+			first: async () => {
+				// One closing or closed already is left as it is, as `close` leaves it.
+				for (const socket of this.ctx.getWebSockets()) {
+					socket.close(1000, "The board was erased.");
+				}
 
-			const erased = this.#runtime;
-			// Deleted first, so no alarm wakes the board to make its storage again.
-			await this.ctx.storage.deleteAlarm();
-			await this.ctx.storage.deleteAll();
-			this.#runtime = this.#build();
-			await this.#start();
-			await erased.dispose();
+				return true;
+			},
+			emptied: () => {},
 		});
 	}
 }

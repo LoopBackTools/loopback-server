@@ -7,7 +7,8 @@ import type { Import } from "../tools/architecture/imports.ts";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core        →  contract, server/rpc, server/log, server/restart.ts, server/sockets.ts
+ *     server/core        →  contract, server/rpc, server/log, server/restart.ts, server/runtime.ts,
+ *                           server/sockets.ts
  *     server/rpc         →  contract, server/log
  *     server/edge        →  contract, server/rpc, server/log, server/names.ts, server/body.ts,
  *                           server/restart.ts, server/composite.ts
@@ -15,6 +16,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     server/names.ts    →  nothing at all
  *     server/body.ts     →  nothing at all
  *     server/restart.ts  →  nothing of the workspace
+ *     server/runtime.ts  →  nothing of the workspace
  *     server/sockets.ts  →  nothing at all
  *     server/composite.ts →  nothing at all
  *     server/release     →  Node's own modules, and semver once it has verified it
@@ -23,7 +25,7 @@ import type { Import } from "../tools/architecture/imports.ts";
  *     messages/contract  →  contract, for its rule for writing and reading a revision
  *     messages/rpc       →  server/rpc
  *     messages/log       →  server/log
- *     messages/core      →  server/log, server/restart, server/sockets
+ *     messages/core      →  server/log, server/restart, server/runtime, server/sockets
  *     messages/edge      →  server/log, server/edge
  *     messages/client    →  nothing of the workspace outside Messages
  *     messages/dev       →  server/core, server/edge: the development edge's composition root
@@ -41,8 +43,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  * Messages is a product of its own, released in the server line, so it builds on the server only
  * through what the server publishes: the log line its core and its edge write, the server's RPC's
  * answers' shape, a wait's departures, the treaty its answers are carried in and the adapter that
- * reads them, which its own RPC builds on, how its stores meet newer code and answer a socket's
- * Close, as the server's stores do (`restart.ts`, `sockets.ts`), and the gate and budgets its edge unit is mounted behind; and on Loopback's
+ * reads them, which its own RPC builds on, how its stores meet newer code, are emptied and answer a
+ * socket's Close, as the server's stores do (`restart.ts`, `runtime.ts`, `sockets.ts`), and the gate and budgets its edge unit is mounted behind; and on Loopback's
  * contract only for how a revision is written and read. It holds a copy
  * of none of them (packages/messages/test/arch). The server's parts may import only the contract,
  * so none of them can import Messages. Which of its own parts each of Messages' may reach is held
@@ -104,11 +106,24 @@ const RELEASE = `${SERVER_SRC}/release`;
 const NAMES = `${SERVER_SRC}/names.ts`;
 const BODY = `${SERVER_SRC}/body.ts`;
 const RESTART = `${SERVER_SRC}/restart.ts`;
+const RUNTIME = `${SERVER_SRC}/runtime.ts`;
 const COMPOSITE = `${SERVER_SRC}/composite.ts`;
 const SOCKETS = `${SERVER_SRC}/sockets.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES, BODY, RESTART, COMPOSITE, SOCKETS];
+const SERVER_PARTS = [
+	CORE,
+	RPC,
+	EDGE,
+	LOG,
+	RELEASE,
+	NAMES,
+	BODY,
+	RESTART,
+	RUNTIME,
+	COMPOSITE,
+	SOCKETS,
+];
 
 const MESSAGES_SRC = "packages/messages/src";
 
@@ -131,6 +146,7 @@ const ALLOWED: Reach = {
 	[NAMES]: [],
 	[BODY]: [],
 	[RESTART]: [],
+	[RUNTIME]: [],
 	[COMPOSITE]: [],
 	[SOCKETS]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
@@ -146,6 +162,7 @@ const ALLOWED: Reach = {
 	"packages/messages/src/core": [
 		"@loopbacktools/server/log",
 		"@loopbacktools/server/restart",
+		"@loopbacktools/server/runtime",
 		"@loopbacktools/server/sockets",
 	],
 	"packages/messages/src/edge": ["@loopbacktools/server/log", "@loopbacktools/server/edge"],
@@ -216,9 +233,9 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  * that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Reach = {
-	// The RPC it answers, the line's helper, how its stores meet newer code, and how they answer a
-	// socket's Close.
-	[CORE]: [RPC, LOG, RESTART, SOCKETS],
+	// The RPC it answers, the line's helper, how its stores meet newer code and are emptied, and how
+	// they answer a socket's Close.
+	[CORE]: [RPC, LOG, RESTART, RUNTIME, SOCKETS],
 	// The line's leaf its answers are carried in, and the writer its adapter pages with.
 	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
@@ -231,6 +248,7 @@ const ALLOWED_REACH: Reach = {
 	[NAMES]: [],
 	[BODY]: [],
 	[RESTART]: [],
+	[RUNTIME]: [],
 	[COMPOSITE]: [],
 	[SOCKETS]: [],
 };

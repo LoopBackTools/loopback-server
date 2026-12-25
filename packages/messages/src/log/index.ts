@@ -28,6 +28,11 @@ export const MESSAGES_EDGE: Service = { name: "loopback-messages-edge", version:
 export const EVENTS = {
 	/** A store's alarm failed, and is set again for a while later: an error. */
 	alarmFailed: "messages.alarm_failed",
+	/**
+	 * What a store was doing didn't end within 10 seconds as it was erased, so it reset itself, with
+	 * nothing deleted: an error, and the erasure fails, to be run again.
+	 */
+	eraseStuck: "messages.erase_stuck",
 	/** A store couldn't open a socket it was asked for, and answered with a 500: an error. */
 	socketFailed: "messages.socket_failed",
 	/**

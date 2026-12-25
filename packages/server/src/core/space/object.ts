@@ -4,6 +4,7 @@ import type { Ask, List, Me, Paused, Position } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
+import type { Context } from "effect";
 import type { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
@@ -30,6 +31,7 @@ import { PauseWords } from "./pauses.ts";
 import { leavesJob } from "./rooms.ts";
 import { buildOf, isOlder, Outdated, platformRetryable, restarter } from "../../restart.ts";
 import type { Calling } from "../../restart.ts";
+import { StoreRuntime } from "../../runtime.ts";
 import { answerClose } from "../../sockets.ts";
 import {
 	encodeExit,
@@ -176,6 +178,9 @@ const NO_ONE: Me = { id: "", groups: [] };
  */
 export type StoreServices = TicketStore | IdentityStore | AttentionStore | Transactions | Host;
 
+/** What a store's effects run in: its services, built over its storage. */
+type Runtime<R> = ManagedRuntime.ManagedRuntime<StoreServices | R, never>;
+
 /**
  * The ports a host gives a store (`withPorts`): a layer serving the ask-events port, the attention
  * port, or both, and nothing that needs anything. A store reads each as it may be there
@@ -304,6 +309,8 @@ export const groupsOfHook: unique symbol = Symbol("Store.groupsOf");
 export const refusesInboxHook: unique symbol = Symbol("Store.refusesInbox");
 export const readingHook: unique symbol = Symbol("Store.reading");
 export const runInStore: unique symbol = Symbol("Store.run");
+export const aloneInStore: unique symbol = Symbol("Store.alone");
+export const erasingHook: unique symbol = Symbol("Store.erasing");
 export const clockHook: unique symbol = Symbol("Store.clock");
 
 /** How long the store hands its hints over as it erases itself, in ms (`drainAttention`). */
@@ -319,7 +326,7 @@ export const drainBudgetHook: unique symbol = Symbol("Store.drainBudget");
  */
 export abstract class Store<R = never> extends DurableObject implements StoreRpc {
 	readonly #kind: StoreKind<R>;
-	#runtime: ManagedRuntime.ManagedRuntime<StoreServices | R, never>;
+	readonly #runtime: StoreRuntime<StoreServices | R>;
 	#alarm: Alarm<Runs<R>>;
 	/** The deploy this object's code is from. */
 	readonly #ownBuild: string | undefined;
@@ -349,10 +356,13 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		);
 		this.#inboxes = new Inboxes(ctx, this.#ownBuild, () => this.#now());
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-		this.#runtime = this.#build();
 		this.#alarm = this.#newAlarm();
-		// Build the runtime, migrations included, before the object takes any request.
-		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
+		// Built, migrations included, before the object takes any request.
+		this.#runtime = new StoreRuntime(
+			ctx,
+			() => this.#build(),
+			(runtime) => runtime.runPromise(Effect.void),
+		);
 	}
 
 	/**
@@ -416,9 +426,31 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		return Effect.succeed(reader);
 	}
 
-	/** Runs an effect in the store's runtime; one that fails or dies rejects with why. */
-	protected [runInStore]<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
-		return this.#runtime.runPromise(effect);
+	/**
+	 * Runs an effect in the store's runtime; one that fails or dies rejects with why, and so does any
+	 * on a store being erased, running nothing.
+	 */
+	protected async [runInStore]<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
+		const running = this.#runtime.current;
+
+		if (running === undefined) {
+			throw new SpaceErasing();
+		}
+
+		return running.runPromise(effect);
+	}
+
+	/** Runs `work` while the store takes no calls, in services of its own (`StoreRuntime.alone`). */
+	protected [aloneInStore]<A>(work: (runtime: Runtime<R>) => Promise<A>): Promise<A> {
+		return this.#runtime.alone(work);
+	}
+
+	/**
+	 * What a call that reaches the store while it is being erased is refused with, having run nothing:
+	 * `Outdated`, so its caller makes it again. A person's store says it is being erased.
+	 */
+	protected [erasingHook](): Outdated | SpaceErasing {
+		return new Outdated();
 	}
 
 	/**
@@ -452,11 +484,17 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			// makes its people due, and the same run hands them over.
 			() => [...this[jobsHook](), this.#socketsJob, attentionJob],
 			// In the fiber running it, as a change's transaction, whose reads go through the
-			// transaction: as the store's own person, with the services the store's runtime built,
-			// which that fiber holds already.
+			// transaction: as the store's own person, with the services of the runtime that fiber runs
+			// in, which it holds already.
 			(effect) =>
-				Effect.flatMap(this.#runtime.contextEffect, (services) =>
-					Effect.provideContext(this.#asItsOwn(effect), services),
+				Effect.flatMap(Effect.context<never>(), (held) =>
+					Effect.provideContext(
+						this.#asItsOwn(effect),
+						// SAFETY: the alarm is only ever told a job, or fired, by a fiber of a runtime the store
+						// built (`#build`), which holds all of these.
+						// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- naming them in the alarm's type would have every caller of `Host.arm` need the whole store
+						held as Context.Context<StoreServices | R>,
+					),
 				),
 			() => this.#now(),
 		);
@@ -487,7 +525,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		return this.#readAs(effect, person === undefined ? NO_ONE : { id: person, groups: [] });
 	}
 
-	#build(): ManagedRuntime.ManagedRuntime<StoreServices | R, never> {
+	#build(): Runtime<R> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
 
 		const host = Layer.succeed(
@@ -531,14 +569,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 * they are: at error where the port died, a fault of its own to fix, and at warn where it refused or
 	 * the time ran out.
 	 */
-	async #drain(): Promise<(() => void) | undefined> {
-		const drained = await this.#runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
+	async #drain(runtime: Runtime<R>): Promise<(() => void) | undefined> {
+		const drained = await runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
 
 		if (Exit.isSuccess(drained) && drained.value) {
 			return undefined;
 		}
 
-		const { space, dropped } = await this.#runtime.runPromise(
+		const { space, dropped } = await runtime.runPromise(
 			Effect.gen(function* () {
 				return {
 					space: Option.getOrUndefined(yield* (yield* IdentityStore).read)?.space ?? "",
@@ -568,29 +606,41 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	/**
 	 * Deletes everything the store holds and closes the inboxes watching it. First it deletes its
 	 * threads' rooms its operation `finishRooms` finished in the call before, while it still takes
-	 * calls. Then, taking none, it hands its attention hints to the port, best effort within its
-	 * budget, and deletes each room still live or owed. A room it can't end, as its storage or the room's deletion can fail, fails the erasure, which is logged and erases
-	 * nothing: no room outlives its store's storage, and running the erasure again finishes it,
-	 * handing over the hints still held. Those the port didn't take go with the rest, counted in one
-	 * line once they have (`core.attention_dropped`). Erased, it carries on as an empty store,
-	 * knowing nothing of itself: its schema is applied afresh before it takes another request. An
-	 * agent waiting on an ask it held has its wait socket closed, and when it reconnects is refused
-	 * as `SpaceErasing` while the store can't learn whose it is, as while its person's removal is
-	 * under way, or finds the ask gone.
+	 * calls. Then it ends whatever it is doing, refusing what reaches it from then on, and only then
+	 * takes no calls at all (`StoreRuntime.empty`), so nothing it was doing writes into the emptied
+	 * store: it hands its attention hints to the port, best effort within its budget, and deletes each
+	 * room still live or owed. A room it can't end, as its storage or the room's deletion can fail,
+	 * fails the erasure, which is logged and erases nothing: no room outlives its store's storage, the
+	 * store carries on with all it holds, and running the erasure again finishes it. Hints the port
+	 * didn't take go with the rest, counted in one line once they have (`core.attention_dropped`).
+	 *
+	 * Erased, it carries on as an empty store, knowing nothing of itself: its schema is applied afresh
+	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
+	 * and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it is, as
+	 * while its person's removal is under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
-		if (this.#kind.rooms !== undefined) {
-			await this.#runtime.runPromise(this.#kind.rooms.beforeErase);
+		const { rooms } = this.#kind;
+
+		if (rooms !== undefined) {
+			await this.#runtime.current?.runPromiseExit(rooms.beforeErase);
 		}
 
-		const unended = await this.ctx.blockConcurrencyWhile(async () => {
-			const undrained = await this.#drain();
+		let undrained: (() => void) | undefined;
 
-			// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
-			const rooms = this.#kind.rooms;
+		const erased = await this.#runtime.empty({
+			stuck: () => {
+				write.error(
+					EVENTS.eraseStuck,
+					"What a store was doing didn't end as it was erased, so it resets itself, and the erasure will run again",
+					{ "loopback.store.ref": this.#kind.ref, "loopback.erasure.retries": true },
+				);
+			},
+			first: async (runtime) => {
+				undrained = await this.#drain(runtime);
 
-			if (rooms !== undefined) {
-				const ended = await this.#runtime.runPromiseExit(rooms.erase);
+				// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
+				const ended = rooms === undefined ? Exit.void : await runtime.runPromiseExit(rooms.erase);
 
 				if (Exit.isFailure(ended)) {
 					write.error(
@@ -600,31 +650,31 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 						ended.cause,
 					);
 
-					return true;
+					return false;
 				}
-			}
 
-			// One closing or closed already is left as it is, as `close` leaves it.
-			for (const socket of this.ctx.getWebSockets()) {
-				socket.close(1000, "The space was erased.");
-			}
+				// One closing or closed already is left as it is, as `close` leaves it.
+				for (const socket of this.ctx.getWebSockets()) {
+					socket.close(1000, "The space was erased.");
+				}
 
-			this.#inboxes.forget();
-			const erased = this.#runtime;
-			await this.ctx.storage.deleteAll();
-			// Only now are they dropped: an erasure that fails before this keeps them for its next run.
-			undrained?.();
-			this[forgetHook]();
-			this.#runtime = this.#build();
-			this.#alarm = this.#newAlarm();
-			await this.#runtime.runPromise(Effect.void);
-			await erased.dispose();
+				this.#inboxes.forget();
 
-			return false;
+				return true;
+			},
+			emptied: () => {
+				// Only now are they dropped: an erasure that fails before this keeps them for its next run.
+				undrained?.();
+				this[forgetHook]();
+				this.#alarm = this.#newAlarm();
+			},
 		});
 
-		// Thrown once the store takes calls again, so the failure leaves it as it was, and running.
-		if (unended) {
+		// Thrown once the store takes calls again, so the failure leaves it as it was, and running. What
+		// it was doing was cut short, so its alarm runs soon, whatever that was to set it for.
+		if (!erased) {
+			this.#alarm = this.#newAlarm();
+			await Effect.runPromise(this.#alarm.retry());
 			throw new Error("This store couldn't be erased whole, so it erased nothing. Try again.");
 		}
 	}
@@ -651,6 +701,12 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			this.#inboxes.meet(envelope.edgeBuild);
 		}
 
+		const running = this.#runtime.current;
+
+		if (running === undefined) {
+			return answerOf(method, Exit.fail(this[erasingHook]()));
+		}
+
 		const operations = this.#kind.operations;
 
 		if (!Object.hasOwn(operations, method)) {
@@ -666,6 +722,12 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			return answerOf(method, error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
 		}
 
+		// Erased as the call was admitted: what it was admitted to is gone, and it must write nothing into
+		// the empty store.
+		if (this.#runtime.current !== running) {
+			return answerOf(method, Exit.fail(this[erasingHook]()));
+		}
+
 		// SAFETY: `method` is an operation the table holds (`Object.hasOwn` above), and the arguments
 		// it runs on are the ones `readArguments` decoded for that operation, by its own schema.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an operation found by name runs on the arguments read for that name, a pairing the table's string index loses; typing the table by name would change the published Store constructor's type
@@ -675,7 +737,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 		return answerOf(
 			method,
-			await this.#runtime.runPromiseExit(
+			await running.runPromiseExit(
 				// The store's first entry on a wake sets the alarm its jobs need (`Alarm.wake`).
 				Effect.andThen(
 					this.#alarm.wake(),
@@ -709,7 +771,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		effect: Effect.Effect<A, E, StoreServices | R>,
 		lines: EntryLines,
 	): Promise<Entered<A>> {
-		const exit = await this.#runtime.runPromiseExit(effect);
+		const running = this.#runtime.current;
+
+		// Refused as one the store's erasure interrupts, a moment later.
+		if (running === undefined) {
+			return { ended: "interrupted" };
+		}
+
+		const exit = await running.runPromiseExit(effect);
 
 		if (Exit.isSuccess(exit)) {
 			return { ended: "answered", value: exit.value };
@@ -877,21 +946,23 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 * storage, is logged here, once, with its whole Cause, so the line counts every failure it holds
 	 * (`loopback.failures`), and the alarm set again for a while later (`Alarm.retry`), as a job that
 	 * died is, unless a change set it for sooner meanwhile, rather than thrown: the runtime records a
-	 * throw as an uncaught exception, and stops trying after a few. One only interrupted, as the
-	 * store's erasure interrupts everything its old runtime runs, is set again the same way, and not
-	 * logged. Only an alarm that can't be set again, its storage failing that too, is thrown, as
-	 * `AlarmFailed`, which says nothing of it, for the runtime to try again: the one line logs why it
-	 * couldn't be set again first, beside whatever else failed. The alarm is told it fired before
-	 * anything that may fail (`Alarm.fired`).
+	 * throw as an uncaught exception, and stops trying after a few. One only interrupted is set again
+	 * the same way, and not logged. One the store's erasure ends, or meets, waits for what comes of
+	 * that: an erased store sets no alarm, and one that couldn't be erased sets it again. Only an alarm
+	 * that can't be set again, its storage failing that too, is thrown, as `AlarmFailed`, which says
+	 * nothing of it, for the runtime to try again: the one line logs why it couldn't be set again
+	 * first, beside whatever else failed. The alarm is told it fired before anything that may fail
+	 * (`Alarm.fired`).
 	 */
 	override async alarm(): Promise<void> {
 		this.#alarm.fired();
 
-		const exit = await this.#runtime.runPromiseExit(
+		// On a store being erased it runs nothing, as one its erasure interrupts.
+		const exit = await (this.#runtime.current?.runPromiseExit(
 			Effect.andThen(this[readyHook](), () => this.#alarm.fire()),
-		);
+		) ?? Promise.resolve(Exit.interrupt()));
 
-		if (Exit.isSuccess(exit)) {
+		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === true) {
 			return;
 		}
 

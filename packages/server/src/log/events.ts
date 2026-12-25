@@ -123,6 +123,12 @@ export const EVENTS = {
 	 */
 	roomsUnfinished: "core.rooms_unfinished",
 	/**
+	 * What a store was doing didn't end within 10 seconds as it was erased, so it reset itself, with
+	 * nothing deleted: an error naming the store (`loopback.store.ref`), and the erasure fails, to be
+	 * run again (`loopback.erasure.retries`).
+	 */
+	eraseStuck: "core.erase_stuck",
+	/**
 	 * A store couldn't hand all its attention hints to the port as it was erased, as the port refused,
 	 * couldn't take some, or died, or the hand-over's time ran out, so it erased them with the rest: a
 	 * warning, or an error where the port died, naming the store (`loopback.store.ref`), its workspace

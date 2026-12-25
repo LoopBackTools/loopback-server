@@ -197,6 +197,20 @@ describe("the reader of a request's body", () => {
 	});
 });
 
+describe("what a store runs in", () => {
+	it("is published at `/runtime`, alone, so a Durable Object that imports it takes nothing else", async () => {
+		expect(manifest.exports["./runtime"]).toBe("./src/runtime.ts");
+		expect(manifest.publishConfig.exports["./runtime"]).toEqual({
+			types: "./dist/src/runtime.d.ts",
+			default: "./dist/src/runtime.js",
+		});
+		expect(Object.keys(await import("../../src/runtime.ts")).toSorted()).toEqual([
+			"STUCK_REASON",
+			"StoreRuntime",
+		]);
+	});
+});
+
 describe("how a socket's Close is answered", () => {
 	it("is published at `/sockets`, alone, so a Durable Object that imports it takes nothing else", async () => {
 		expect(manifest.exports["./sockets"]).toBe("./src/sockets.ts");
