@@ -965,7 +965,7 @@ const noAsk = (missing: AskNotFound): Effect.Effect<Missing> =>
 	);
 
 /** A call refused for an ask it named that isn't there, or can't be shown now (`noAsk`). */
-interface Missing {
+export interface Missing {
 	readonly outcome: "refused";
 	readonly status: 404;
 	readonly code: "not_found" | "ask.unavailable";

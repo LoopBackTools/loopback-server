@@ -1067,7 +1067,7 @@ export const snapshot = <R>(
 	});
 
 /** A page a search found, and what it says of its reading (`RecordPage`). */
-interface SearchedPage extends AskPage {
+export interface SearchedPage extends AskPage {
 	readonly stopped?: true;
 	readonly heldBack?: true;
 }
