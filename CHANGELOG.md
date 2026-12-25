@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-25
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. Only the client has changed: a deployment on 0.14.1 has nothing to set, and its edge
+serves cores on 0.14.1 as they are.
+
+- **An inbox that has stopped says so.** After a refusal no wait would change, such as a 403 for someone no
+  longer in the workspace, the client followed the inbox no more and its last state went on reading `live` or
+  `reconnecting`. `InboxState.status` is now `stopped` from then on, with why in `refusal`, and the feeds say it
+  last of all (`{ type: "stopped" }`). Code that goes through every status, or every event, takes one more.
+- **A sign-in that is over is no longer asked for without end.** A 401 was tried again every ten seconds for as
+  long as the page was open. Six in a row, about a quarter of a minute, now stop the inbox, or end a room as
+  `refused`; anything else in between starts the count again.
+
 ## [0.14.1] - 2026-12-25
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
@@ -39,13 +53,6 @@ are.
 - **`connectCommands` has Codex's steps too,** as `codex`: `installPlugin`, `config` where the deployment's MCP
   server isn't the plugin's own, and `signIn` where agents sign in with OAuth. A page that shows how to connect
   an agent can show them. What it had stays as it was.
-- **An inbox that has stopped says so.** After a refusal no wait would change, such as a 403 for someone no
-  longer in the workspace, the client followed the inbox no more and its last state went on reading `live` or
-  `reconnecting`. `InboxState.status` is now `stopped` from then on, with why in `refusal`, and the feeds say it
-  last of all (`{ type: "stopped" }`). Code that goes through every status, or every event, takes one more.
-- **A sign-in that is over is no longer asked for without end.** A 401 was tried again every ten seconds for as
-  long as the page was open. Six in a row, about a quarter of a minute, now stop the inbox, or end a room as
-  `refused`; anything else in between starts the count again.
 
 ## [0.14.0] - 2026-12-23
 
