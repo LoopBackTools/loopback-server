@@ -101,11 +101,11 @@ describe("where Messages' stores are made", () => {
 
 		await useBoth(before, space);
 
-		const read = await before.core.follow(atTwo(space), { board: "alpha" });
+		const read = await before.core.follow(atTwo(space), { board: "alpha", after: 0 });
 		const listed = await before.core.boards(atTwo(space));
 
 		expect(read).toMatchObject({ data: { body: { entries: [{ kind: "claimed" }] } } });
-		expect(await after.core.follow(atTwo(space), { board: "alpha" })).toEqual(read);
+		expect(await after.core.follow(atTwo(space), { board: "alpha", after: 0 })).toEqual(read);
 		expect(await after.core.boards(atTwo(space))).toEqual(listed);
 	});
 
