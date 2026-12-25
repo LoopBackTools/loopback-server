@@ -41,13 +41,20 @@ const timed = async (doing: Promise<unknown>) => {
 };
 
 /** Calls `ask` again as soon as it answers, `at` times side by side, until let go. */
-const busyWith = <A>(ask: () => Promise<A>, at: number) => {
+const busyWith = (ask: () => Promise<unknown>, at: number) => {
 	const state = { on: true, answered: 0 };
 
 	const going = Array.from({ length: at }, async () => {
 		while (state.on) {
-			// oxlint-disable-next-line no-await-in-loop -- one call after another
-			await ask().catch(() => undefined);
+			/* oxlint-disable no-await-in-loop -- one call after another */
+			try {
+				await ask();
+			} catch {
+				// One refused at once, over and over, would leave the test's own time limit no turn.
+				await scheduler.wait(1);
+			}
+			/* oxlint-enable no-await-in-loop */
+
 			state.answered += 1;
 		}
 	});
