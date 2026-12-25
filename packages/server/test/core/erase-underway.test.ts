@@ -391,6 +391,50 @@ describe("the alarm of a store being erased", () => {
 		expect(await heldBy(stub)).toEqual(NOTHING);
 	}, 60_000);
 
+	// The alarm sets itself again, and so does the erasure that failed: either does alone, so this fails
+	// only with both gone, and neither is one too many.
+	it("is set once an erasure it fired during failed, with everything still there", async () => {
+		const { stub } = await holding();
+		await drain(stub, "relay");
+		await runInDurableObject(stub, (_object, state) => state.storage.deleteAlarm());
+		const before = await heldBy(stub);
+		expect(before).toMatchObject({ asks: 1, alarm: null });
+
+		const restore = failRoomBookkeeping();
+
+		const came = await runInDurableObject(stub, async (object: Person, state) => {
+			const real = state.blockConcurrencyWhile.bind(state);
+			const alarms: Array<Promise<void>> = [];
+
+			// Fired as the store has ended what it was doing, and before it is known what comes of the erasure.
+			Object.assign(state, {
+				blockConcurrencyWhile: (work: Parameters<typeof real>[0]) => {
+					alarms.push(object.alarm());
+
+					return real(work);
+				},
+			});
+
+			const erased = await object.erase().then(
+				() => "erased",
+				() => "refused",
+			);
+
+			Object.assign(state, { blockConcurrencyWhile: real });
+			await Promise.all(alarms);
+
+			return { erased, fired: alarms.length };
+		});
+
+		restore();
+
+		expect(came).toEqual({ erased: "refused", fired: 1 });
+		const after = await heldBy(stub);
+		expect(after).toMatchObject({ asks: 1, identity: before.identity });
+		expect(after.alarm).not.toBeNull();
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+	}, 60_000);
+
 	it("is set, and does its work, once an erasure failed, with everything still there and the store taking calls", async () => {
 		const { ada, stub, askId } = await holding();
 		await drain(stub, "relay");

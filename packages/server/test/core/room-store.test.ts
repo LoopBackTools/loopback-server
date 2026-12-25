@@ -1639,7 +1639,6 @@ describe("a thread's room as the thread moves", () => {
 		const socket = await adaEnters(ada, askId);
 		failNextRoomCall("finish", "remove");
 
-		// Not finished, it is left to the time the store takes no calls, where its deletion fails.
 		const erased = await erasing(ada, stub).then(
 			() => "erased",
 			() => "refused",

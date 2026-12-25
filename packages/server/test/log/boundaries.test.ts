@@ -1428,7 +1428,7 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain(words);
 	});
 
-	it("logs nothing of a store's alarm its erasure interrupted, and sets it again ten seconds on", async () => {
+	it("logs nothing of a store's alarm its erasure interrupted, and sets none on the store it emptied", async () => {
 		const space = crypto.randomUUID();
 		const store = exports.Person.get(exports.Person.idFromName(personName(space, "ada")));
 		// Held a day ahead, the alarm the ask sets is a day out, and runs only when the test runs it.
@@ -1462,10 +1462,13 @@ describe("a failure at a boundary", () => {
 			expect(await alarmed).toBe(true);
 			expect(named("core.alarm_failed")).toEqual([]);
 			expect(written().filter(({ method }) => method === "error")).toEqual([]);
-			// Set again ten seconds on, as an alarm that failed is.
+			// The store is empty, so nothing is left for an alarm to do, where one that failed is set again.
 			expect(
-				await runInDurableObject(store, (_instance: Person, state) => state.storage.getAlarm()),
-			).toBe(held + RETRY_AFTER_MS);
+				await runInDurableObject(store, async (_instance: Person, state) => ({
+					asks: state.storage.sql.exec("SELECT count(*) AS n FROM asks").one().n,
+					alarm: await state.storage.getAlarm(),
+				})),
+			).toEqual({ asks: 0, alarm: null });
 		} finally {
 			releaseWorkspace(space);
 		}
