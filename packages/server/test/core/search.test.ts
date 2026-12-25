@@ -357,6 +357,9 @@ const written = (lines: ReadonlyArray<{ readonly rowsWritten: number }>) =>
 describe("what searching writes", () => {
 	it("is nothing, at any turn of an ask's life", async () => {
 		const caller = fresh();
+		// A store learns whose it is on its first call, in services of its own, which start as a store
+		// does: owing the index to code before this, which is a store's start and no turn of an ask's.
+		await core().Snapshots_read(caller, {});
 		let id = "";
 
 		const opened = await meter(caller, async () => {
