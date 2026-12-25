@@ -1,6 +1,7 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
 import { SpaceErasing } from "../domain/errors.ts";
+import type { KeptWord } from "../domain/pause.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
 import { goneJob } from "./gone.ts";
@@ -40,7 +41,7 @@ import { buildOf } from "../../restart.ts";
 import { locationOf, storeStub } from "../../runtime.ts";
 import { personRef, spaceClient } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
-import { Workspace } from "./services.ts";
+import { SpaceUnreachable, Workspace } from "./services.ts";
 import type { Waiting } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 import { personOperations } from "./tables.ts";
@@ -49,7 +50,15 @@ import { Waits } from "./waits.ts";
 /** Whose store this is, as far as the store knows on this wake: its workspace and person. */
 interface Known {
 	name: Required<StoreName> | undefined;
+	/** Whose it is about to learn it is (`Person.#learn`): where it registers, before it knows. */
+	learning: Required<StoreName> | undefined;
 }
+
+/**
+ * How long a store waits for the workspace's store to register it, at most, in ms: past every try the
+ * call makes through a deploy (`storeCalls`), and well inside what a person waits for.
+ */
+export const REGISTER_MS = 10_000;
 
 /**
  * How a person's store reaches its workspace's store: by the workspace's name, made at the
@@ -60,7 +69,7 @@ interface Known {
 const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 	/** The workspace's store, as this store reaches it once it knows its name. */
 	const workspace = Effect.suspend(() => {
-		const name = known.name;
+		const name = known.name ?? known.learning;
 
 		if (name === undefined) {
 			return Effect.die(new Error("A person's store reached its workspace before it knew it."));
@@ -162,10 +171,12 @@ export type PersonServices =
  */
 export class Person extends Store<PersonServices> {
 	readonly #known: Known;
+	/** The registration under way, which every call that must know whose store this is waits for. */
+	#learning: Promise<void> | undefined;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, ports?: HostPorts) {
-		const known: Known = { name: undefined };
+		const known: Known = { name: undefined, learning: undefined };
 		const waits = new Waits(ctx, buildOf(env));
 
 		const own = Layer.mergeAll(
@@ -243,15 +254,20 @@ export class Person extends Store<PersonServices> {
 		await this[runInStore](this[readyHook]());
 
 		if (this.#known.name === undefined) {
-			if (store === undefined || !learns) {
+			if (store !== undefined && learns) {
+				if (store.person === undefined) {
+					throw new Error("A person's store is first reached by its name, which says whose it is.");
+				}
+
+				await (this.#learning ??= this.#learn({ space: store.space, person: store.person }));
+			} else {
+				// One that can't make it learn finds what another's call is learning, or that it couldn't.
+				await this.#learning?.catch(() => undefined);
+			}
+
+			if (this.#known.name === undefined) {
 				throw new SpaceErasing();
 			}
-
-			if (store.person === undefined) {
-				throw new Error("A person's store is first reached by its name, which says whose it is.");
-			}
-
-			await this.#learn({ space: store.space, person: store.person });
 		}
 
 		const known = this.#known.name;
@@ -265,26 +281,68 @@ export class Person extends Store<PersonServices> {
 	/**
 	 * Learns whose store this is: registers it with the workspace's store, takes the last word on
 	 * whether its asks are paused, which that answers, and then records its name, so
-	 * a store that stopped between the two registers again. Nothing else runs meanwhile, and a call
-	 * that was waiting finds it learned. While the workspace is being erased, its store refuses the
-	 * registration, and this store learns nothing: the call fails, and the next one tries again.
+	 * a store that stopped between the two registers again. Every call that comes meanwhile waits for
+	 * the one registration (`[admitHook]`). While the workspace is being erased, its store refuses the
+	 * registration, and this store learns nothing: the call fails, and the next one tries again. So it
+	 * does when the workspace's store doesn't answer in `REGISTER_MS`, which is `SpaceUnreachable`.
+	 *
+	 * The store takes calls as it registers: another store's answer is never waited for while it takes
+	 * none. So it may be erased meanwhile, and what it was told then is no longer of it: it writes only
+	 * while the registration is still its own (`[forgetHook]`).
 	 */
-	async #learn(name: Required<StoreName>): Promise<void> {
-		// A throw while it runs alone resets the object, so a refusal is handed out instead.
-		const refused = await this[aloneInStore](async (runtime) => {
-			if (this.#known.name !== undefined) {
-				return undefined;
-			}
+	#learn(name: Required<StoreName>): Promise<void> {
+		this.#known.learning = name;
 
-			// The workspace's store is reached by this name.
-			this.#known.name = name;
+		const learning: Promise<void> = this.#register(name)
+			.then((word) => this.#record(name, word, () => this.#learning === learning))
+			.finally(() => {
+				if (this.#learning === learning) {
+					this.#learning = undefined;
+					this.#known.learning = undefined;
+				}
+			});
+
+		return learning;
+	}
+
+	/** Registers the store with the workspace's store, which answers the last word on its pause. */
+	#register(name: Required<StoreName>): Promise<KeptWord | null> {
+		return this[runInStore](
+			Effect.gen(function* () {
+				return yield* (yield* Workspace).register(name.person);
+			}).pipe(
+				Effect.timeoutOrElse({
+					duration: REGISTER_MS,
+					orElse: () =>
+						Effect.die(
+							new SpaceUnreachable({
+								cause: new Error("The workspace's store didn't register a person's store in time."),
+							}),
+						),
+				}),
+			),
+		);
+	}
+
+	/**
+	 * Records whose store this is, with the last word on its pause, taking no calls for that moment, so
+	 * none lands on a store paused before it was made. `current` says whether what it was told is still
+	 * of this store.
+	 */
+	async #record(
+		name: Required<StoreName>,
+		word: KeptWord | null,
+		current: () => boolean,
+	): Promise<void> {
+		// A throw while it runs alone resets the object, so a failure is handed out instead.
+		const failed = await this[aloneInStore](async (runtime) => {
+			if (!current()) {
+				return { why: new SpaceErasing() };
+			}
 
 			try {
 				await runtime.runPromise(
 					Effect.gen(function* () {
-						const word = yield* (yield* Workspace).register(name.person);
-
-						// Before its first call is served, so none lands on a store paused before it was made.
 						if (word !== null) {
 							yield* (yield* PauseStore).set(word.pause, word.revision);
 						}
@@ -301,21 +359,23 @@ export class Person extends Store<PersonServices> {
 					}),
 				);
 
+				this.#known.name = name;
+
 				return undefined;
 			} catch (error) {
-				this.#known.name = undefined;
-
-				return { failed: error };
+				return { why: error };
 			}
 		});
 
-		if (refused !== undefined) {
-			throw refused.failed;
+		if (failed !== undefined) {
+			throw failed.why;
 		}
 	}
 
 	protected override [forgetHook](): void {
 		this.#known.name = undefined;
+		this.#known.learning = undefined;
+		this.#learning = undefined;
 	}
 
 	/** Its person is being removed, or their workspace erased, as a call it can't learn from is told. */

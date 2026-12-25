@@ -8,9 +8,10 @@ import { transaction } from "../../src/core/space/storage.ts";
 import { EVENTS } from "../../src/log/events.ts";
 import { platformRetryable } from "../../src/restart.ts";
 import { STUCK_REASON, StoreRuntime } from "../../src/runtime.ts";
-import { holdWorkspace, releaseWorkspace } from "./clock.ts";
+import { REGISTER_MS } from "../../src/core/space/person.ts";
+import { holdWorkspace, releaseWorkspace, until } from "./clock.ts";
 import { drain, personClientFor, personStub, spaceClientFor } from "./stores.ts";
-import { failRoomBookkeeping } from "./worker.ts";
+import { failRoomBookkeeping, holdRegistering } from "./worker.ts";
 import type { Person } from "./worker.ts";
 
 /**
@@ -537,5 +538,105 @@ describe("a store learning whose it is while it is doing something else", () => 
 				state.storage.sql.exec("SELECT space, person FROM identity").toArray(),
 			),
 		).toEqual([{ space, person: "ada" }]);
+	}, 60_000);
+
+	it("gives up on a workspace's store that doesn't answer, and learns it at the next call", async () => {
+		const { space, ada, stub } = fresh();
+		const registering = holdRegistering(space);
+
+		const first = await timed(run(open(ada)));
+
+		expect(first.how).toMatch(/didn't answer/);
+		expect(first.ms).toBeGreaterThanOrEqual(REGISTER_MS - 100);
+		// Refused by its own limit, well before the platform would reset it.
+		expect(first.ms).toBeLessThan(REGISTER_MS + AT_ONCE_MS);
+		expect(await heldBy(stub)).toEqual(NOTHING);
+
+		registering.answer();
+
+		const second = await timed(run(open(ada)));
+		expect(second.how).toBe("done");
+		expect(await heldBy(stub)).toMatchObject({ asks: 1, identity: 1 });
+	}, 60_000);
+
+	it("registers once for all that call it meanwhile, those that can't make it learn among them", async () => {
+		const { space, ada, stub } = fresh();
+		const registering = holdRegistering(space);
+
+		const opening = Array.from({ length: 5 }, (_, at) => run(open(ada, `Thread ${at}`)));
+		await until(() => registering.asked() > 0);
+
+		// As a call by ref does, which names no store: it waits for what the others have it learn.
+		const byRef = runInDurableObject(stub, async (object: Person) =>
+			object[admitHook](undefined, false),
+		).then(
+			() => "admitted",
+			() => "refused",
+		);
+
+		// The store answers as it registers: what it's asked now doesn't wait for the workspace's store.
+		const { ms } = await timed(heldBy(stub));
+		expect(ms).toBeLessThan(AT_ONCE_MS);
+		expect(registering.asked()).toBe(1);
+
+		registering.answer();
+		await Promise.all(opening);
+
+		expect(await byRef).toBe("admitted");
+		expect(registering.asked()).toBe(1);
+		expect(await heldBy(stub)).toMatchObject({ asks: 5, identity: 1 });
+	}, 60_000);
+
+	it("is erased at once while it registers, and learns whose it is afresh", async () => {
+		const { space, ada, stub } = fresh();
+		const registering = holdRegistering(space);
+		const opening = timed(run(open(ada)));
+		await until(() => registering.asked() > 0);
+
+		const erasing = await timed(stub.erase());
+		expect(erasing.how).toBe("done");
+		expect(erasing.ms).toBeLessThan(AT_ONCE_MS);
+
+		registering.answer();
+
+		expect((await opening).how).toMatch(/SpaceErasing/);
+		expect(await heldBy(stub)).toEqual(NOTHING);
+
+		// And whoever calls it next has it learn whose it is afresh.
+		await run(open(ada));
+		expect(await heldBy(stub)).toMatchObject({ asks: 1, identity: 1 });
+	}, 60_000);
+
+	it("records nothing of what it was told before it was erased", async () => {
+		const { ada, stub } = fresh();
+		const seen = { told: false, erased: false };
+
+		// It has its answer, and an erasure stops the store taking calls just before it can itself. Which
+		// comes first is luck alone, so here the one that writes the answer down waits for the other.
+		await runInDurableObject(stub, (_object: Person, state) => {
+			const closing = state.blockConcurrencyWhile.bind(state);
+			let closings = 0;
+
+			Object.assign(state, {
+				blockConcurrencyWhile: async <T>(work: () => Promise<T>) => {
+					closings += 1;
+
+					if (closings === 1) {
+						seen.told = true;
+						await until(() => seen.erased);
+					}
+
+					return closing(work);
+				},
+			});
+		});
+
+		const opening = timed(run(open(ada)));
+		await until(() => seen.told);
+		expect((await timed(stub.erase())).how).toBe("done");
+		seen.erased = true;
+
+		expect((await opening).how).toMatch(/SpaceErasing/);
+		expect(await heldBy(stub)).toEqual(NOTHING);
 	}, 60_000);
 });

@@ -15,7 +15,15 @@ import { heldAt, holdSleeps, holdWorkspace } from "./clock.ts";
 import { ok } from "./answered.ts";
 import { core, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { drain, inStore, personClientFor, personStub, waitingIn, workspaceStub } from "./stores.ts";
+import {
+	drain,
+	inStore,
+	personClientFor,
+	personStub,
+	spaceClientFor,
+	waitingIn,
+	workspaceStub,
+} from "./stores.ts";
 import {
 	failRoomBookkeeping,
 	loosenDrain,
@@ -113,6 +121,10 @@ const portStalls = (space: string, stalls: boolean) =>
 	runInDurableObject(workspaceStub(space), (object: Space) => {
 		object.recording.stalling = stalls;
 	});
+
+/** How many batches the workspace's attention port was handed while it stalled. */
+const stalledIn = (space: string) =>
+	runInDurableObject(workspaceStub(space), (object: Space) => object.recording.stalled);
 
 /** When the store's alarm is set for, if it is. */
 const alarmOf = ({ stub }: Recorded) =>
@@ -1143,6 +1155,34 @@ describe("a workspace's erasure", () => {
 		// It was erased whole: a second erasure finds no one to hint.
 		await core().erase(space);
 		expect(await hintedSince(space, mark, people)).toEqual([]);
+	});
+
+	it("answers what it's asked while it waits for the port", async () => {
+		const people = peopleOf(1);
+		const space = await workspaceOf(...people);
+		const ended: Array<string> = [];
+		const before = await stalledIn(space);
+
+		tightenDrain(space, 3000);
+		await portStalls(space, true);
+
+		try {
+			const erasing = core()
+				.erase(space)
+				.then(() => ended.push("erased"));
+
+			await vi.waitFor(async () => expect(await stalledIn(space)).toBeGreaterThan(before), 2500);
+			// Its alarm may have handed over the first: by now the erasure waits for the port.
+			await scheduler.wait(500);
+			await run(spaceClientFor(space).people());
+			ended.push("answered");
+			await erasing;
+		} finally {
+			await portStalls(space, false);
+			loosenDrain(space);
+		}
+
+		expect(ended).toEqual(["answered", "erased"]);
 	});
 
 	it.each([

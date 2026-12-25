@@ -560,20 +560,28 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Hands the store's attention hints to the port as it is erased, best effort: they would go with
-	 * its storage, and the people they name would learn that their Your turn here ended only at their
-	 * port's own next read. A port that refuses, or a budget spent, never holds the erasure up. Answers
-	 * nothing when none is left, and otherwise what writes the line that they were dropped, for once
-	 * they are: at error where the port died, a fault of its own to fix, and at warn where it refused or
-	 * the time ran out.
+	 * Hands the store's attention hints to the port before it is erased, best effort: they would go
+	 * with its storage, and the people they name would learn that their Your turn here ended only at
+	 * their port's own next read. A port that refuses, or a budget spent, never holds the erasure up.
+	 * The store takes calls meanwhile, so nothing waits for the port. Answers how it came out.
 	 */
-	async #drain(runtime: Runtime<R>): Promise<(() => void) | undefined> {
-		const drained = await runtime.runPromiseExit(drainAttention(this[drainBudgetHook]()));
+	async #drain(): Promise<Exit.Exit<boolean, unknown>> {
+		return (
+			this.#runtime.current?.runPromiseExit(drainAttention(this[drainBudgetHook]())) ??
+			Exit.succeed(true)
+		);
+	}
 
-		if (Exit.isSuccess(drained) && drained.value) {
-			return undefined;
-		}
-
+	/**
+	 * The hints the store still holds once it takes no calls: those the port didn't take (`drained`),
+	 * and any that came since. Answers nothing when none is left, and otherwise what writes the line that
+	 * they were dropped, for once they are: at error where the port died, a fault of its own to fix, and
+	 * at warn where it refused, the time ran out or they came too late.
+	 */
+	async #undrained(
+		runtime: Runtime<R>,
+		drained: Exit.Exit<boolean, unknown>,
+	): Promise<(() => void) | undefined> {
 		const { space, dropped } = await runtime.runPromise(
 			Effect.gen(function* () {
 				return {
@@ -582,6 +590,10 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				};
 			}),
 		);
+
+		if (dropped === 0) {
+			return undefined;
+		}
 
 		const cause = Exit.isFailure(drained) ? drained.cause : undefined;
 		const level = cause !== undefined && Cause.hasDies(cause) ? "error" : "warn";
@@ -603,14 +615,14 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 	/**
 	 * Deletes everything the store holds and closes the inboxes watching it. First it deletes its
-	 * threads' rooms its operation `finishRooms` finished in the call before, while it still takes
-	 * calls. Then it ends whatever it is doing, refusing what reaches it from then on, and only then
-	 * takes no calls at all (`StoreRuntime.empty`), so nothing it was doing writes into the emptied
-	 * store: it hands its attention hints to the port, best effort within its budget, and deletes each
+	 * threads' rooms its operation `finishRooms` finished in the call before, and hands its attention
+	 * hints to the port, best effort within its budget, while it still takes calls. Then it ends
+	 * whatever it is doing, refusing what reaches it from then on, and only then takes no calls at all
+	 * (`StoreRuntime.empty`), so nothing it was doing writes into the emptied store: it deletes each
 	 * room still live or owed. A room it can't end, as its storage or the room's deletion can fail,
 	 * fails the erasure, which is logged and erases nothing: no room outlives its store's storage, the
 	 * store carries on with all it holds, and running the erasure again finishes it. Hints the port
-	 * didn't take go with the rest, counted in one line once they have (`core.attention_dropped`).
+	 * didn't take, and any that came after, go with the rest, counted in one line once they have (`core.attention_dropped`).
 	 *
 	 * Erased, it carries on as an empty store, knowing nothing of itself: its schema is applied afresh
 	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
@@ -624,6 +636,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			await this.#runtime.current?.runPromiseExit(rooms.beforeErase);
 		}
 
+		const drained = await this.#drain();
 		let undrained: (() => void) | undefined;
 
 		const erased = await this.#runtime.empty({
@@ -636,7 +649,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				);
 			},
 			first: async (runtime) => {
-				undrained = await this.#drain(runtime);
+				undrained = await this.#undrained(runtime, drained);
 
 				// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
 				const ended = rooms === undefined ? Exit.void : await runtime.runPromiseExit(rooms.erase);
@@ -715,6 +728,11 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		try {
 			await this[admitHook](envelope.store, envelope.learns !== false);
 		} catch (error) {
+			// Erased as the call waited to be admitted, which cut short what it waited for.
+			if (this.#runtime.current !== running) {
+				return answerOf(method, Exit.fail(this[erasingHook]()));
+			}
+
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
 			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy

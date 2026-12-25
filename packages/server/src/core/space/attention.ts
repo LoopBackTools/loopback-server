@@ -288,8 +288,7 @@ export const attentionJob: AlarmJob<AttentionStore | Host> = {
 	}),
 };
 
-/** How long a store hands its hints over as it erases itself, at most, in ms, well inside the
- * runtime's limit on a store blocked to everything else. */
+/** How long a store hands its hints over before it erases itself, at most, in ms. */
 export const DRAIN_BUDGET_MS = 10_000;
 
 /**

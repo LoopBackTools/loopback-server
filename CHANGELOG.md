@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **A store that waits for an answer from elsewhere no longer keeps its other calls out.** A person's store asked
+  its workspace's store to register it, and a store being erased handed its attention hints to the port, while
+  neither took any call. Where no answer came, the platform reset the store after 30 seconds. Both now wait while
+  the store goes on answering. A person's first call that finds the workspace's store silent fails after 10
+  seconds, as one to try again, and the next one registers. A deployment has nothing to set.
 - **An inbox or a room whose connection died goes on by itself.** A connection that dies on the way says nothing
   of it, and `@loopbacktools/client` went on showing what it had last heard as live. It pings each socket every 25
   seconds, and now minds the answer: after two pings in a row without one it opens another socket and goes on from

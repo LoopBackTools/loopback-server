@@ -85,9 +85,16 @@ everyone else's. So:
    services made in there. If what must be done fails, it carries on with all it holds.
 4. It is an empty store. An alarm that was running sets none, and a call admitted before is refused.
 
-The same holds for anything else a store does while it takes no calls, as a person's store learning
+The same holds for anything else a store does while it takes no calls, as a person's store writing down
 whose it is does: it runs in services of its own (`StoreRuntime.alone`). As a store starts, it has
 nothing under way, so its own do.
+
+**A store never waits for an answer from outside itself while it takes no calls.** One that doesn't come
+would keep everyone out until the platform resets the store. So a person's store registers with its
+workspace's store while it still takes calls, once for everyone who calls it meanwhile, and gives up
+after 10 seconds, as a store that didn't answer (`REGISTER_MS`): the next call tries again. Only the
+writing of what it was told is done alone, and not at all if the store was erased since. An erasure hands
+its attention hints over before its first step here, for the same reason.
 
 A person's store keeps no index for search: a search reads its asks newest first, with their
 threads, at most the newest 20,000, and writes nothing (`docs/agent-tools.md`, "Recall"). Whether an
@@ -1330,9 +1337,9 @@ has their row's count raised, so the batch's taking leaves their new hint.
 **An erasure never fails or stops for the port, and waits on it at most about 11 s for each store.**
 Its hints would go with the stores, so each store, as it erases itself, hands everyone it holds due
 to the port first, whether or not they are waiting out a back-off, best effort (`drainAttention`,
-while it takes no calls, see "How a store is emptied": ten seconds at most, and a second for a batch begun as
+while it still takes calls, see "How a store is emptied": ten seconds at most, and a second for a batch begun as
 they end). Whoever the port can't take, refuses, doesn't take in a batch that had a second of its
-own, or more than that time allows, is erased with the rest, counted in one line once they are gone
+own, or more than that time allows, or who came due only after that, is erased with the rest, counted in one line once they are gone
 (`core.attention_dropped`, naming the store, the workspace and how many): at `warn`, or at `error`
 where the port died, a fault of its own to fix. An erasure that fails before then, as a room's
 deletion can, keeps them for its next run and writes no such line. Deleting what a host must delete

@@ -64,6 +64,8 @@ export interface Recording {
 	whileHinting: (() => Promise<void>) | undefined;
 	/** Whether neither port answers, as ones that hang. */
 	stalling: boolean;
+	/** How many batches the attention port was handed while it stalled. */
+	stalled: number;
 	/** Whether the attention port dies of a defect of its own as it is handed a batch. */
 	dying: boolean;
 	/** The people the attention port can't take now, each answered back as untaken. */
@@ -84,6 +86,7 @@ const recording: Recording = {
 	hinting: true,
 	whileHinting: undefined,
 	stalling: false,
+	stalled: 0,
 	dying: false,
 	untaking: new Set(),
 	answering: undefined,
@@ -126,6 +129,8 @@ const hints = Layer.succeed(
 				recording.whileHinting = undefined;
 
 				if (recording.stalling) {
+					recording.stalled += 1;
+
 					return Effect.never;
 				}
 
@@ -189,9 +194,44 @@ export const loosenDrain = (space: string): void => {
 	drainTight.delete(space);
 };
 
+/** The workspaces whose stores hold each registration of a person's store, with how many they were asked for. */
+const registering = new Map<string, { asked: number }>();
+
+/**
+ * Has the workspace's store of `space` hold each registration of a person's store (`register`), as one
+ * slow to answer does, until `answer` is called. `asked` says how many it was asked for since.
+ */
+export const holdRegistering = (space: string) => {
+	const held = { asked: 0 };
+	registering.set(space, held);
+
+	return {
+		asked: () => held.asked,
+		answer: (): void => {
+			registering.delete(space);
+		},
+	};
+};
+
 export class Space extends recordingStores.Space {
 	/** What the recording ports have been handed, for a test to read and steer. */
 	readonly recording = recording;
+
+	override async call(
+		method: OperationName,
+		args: ReadonlyArray<unknown>,
+		envelope: CallEnvelope,
+	): Promise<ExitJson> {
+		const space = this.ctx.id.name ?? "";
+		const held = registering.get(space);
+
+		if (method === "register" && held !== undefined) {
+			held.asked += 1;
+			await until(() => registering.get(space) !== held);
+		}
+
+		return super.call(method, args, envelope);
+	}
 
 	protected override [drainBudgetHook](): number {
 		return drainTight.get(this.ctx.id.name ?? "") ?? super[drainBudgetHook]();
