@@ -1802,12 +1802,12 @@ describe("a thread's room as the thread moves", () => {
 		it("carries on by itself, and leaves nothing", async () => {
 			const { space, ended, left } = await withRooms();
 			prepare();
-			const cut = cutStoreAt(end, 1);
-			const erased = core().erase(space);
-			await cut.reached;
-			expect(cut.release()).toBe(1);
+			// Once by itself, as a busy machine may try again before a test lets go.
+			const cut = cutStoreAt(end, 1, 1);
 
-			await erased;
+			await core().erase(space);
+
+			expect(cut.release()).toBe(1);
 
 			expect(ended()).toBeGreaterThanOrEqual(3);
 			expect(ended()).toBeLessThanOrEqual(atMost);

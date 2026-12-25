@@ -273,22 +273,23 @@ const failingRoomCall = (call: RoomCall): void => {
 	}
 };
 
-/** Where a person's store here is reset, if a test has it so: at which end of a room, after how many. */
-let storeCut: { readonly end: "finish" | "remove"; left: number; cuts: number } | undefined;
+/** Where a person's store here is reset, if a test has it so: at which end of a room, after how many, how often. */
+let storeCut:
+	| { readonly end: "finish" | "remove"; readonly times: number; left: number; cuts: number }
+	| undefined;
 
 /**
  * Has the runtime reset a person's store that reaches for one more end of a room, of this kind, once
- * `after` have run, and every one after it, until the test lets go: what a deploy that replaces its code
- * does, or the platform to one that takes no calls for too long. The call it was answering breaks off,
- * and the store starts anew over what it wrote. Answers when the first is reset, and what lets go, which
- * answers how many were.
+ * `after` have run, and every one after it, until the test lets go or it was reset `times` times: what a
+ * deploy that replaces its code does, or the platform to one that takes no calls for too long. The call it
+ * was answering breaks off, and the store starts anew over what it wrote. Answers what lets go, which
+ * answers how often it was reset.
  */
-export const cutStoreAt = (end: "finish" | "remove", after: number) => {
-	const cut = { end, left: after, cuts: 0 };
+export const cutStoreAt = (end: "finish" | "remove", after: number, times = Infinity) => {
+	const cut = { end, times, left: after, cuts: 0 };
 	storeCut = cut;
 
 	return {
-		reached: until(() => cut.cuts > 0),
 		release: () => {
 			storeCut = undefined;
 
@@ -299,7 +300,7 @@ export const cutStoreAt = (end: "finish" | "remove", after: number) => {
 
 /** Resets the store of `ctx` if a test has it cut off here. */
 const cuttingAt = (ctx: DurableObjectState, end: "finish" | "remove"): void => {
-	if (storeCut?.end !== end) {
+	if (storeCut?.end !== end || storeCut.cuts >= storeCut.times) {
 		return;
 	}
 
