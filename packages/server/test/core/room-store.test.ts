@@ -1638,6 +1638,7 @@ describe("a thread's room as the thread moves", () => {
 		const socket = await adaEnters(ada, askId);
 		failNextRoomCall("finish", "remove");
 
+		// Not finished, it is left to the time the store takes no calls, where its deletion fails.
 		const erased = await erasing(ada, stub).then(
 			() => "erased",
 			() => "refused",
@@ -1701,13 +1702,69 @@ describe("a thread's room as the thread moves", () => {
 		await stub.erase();
 	});
 
+	it("deletes the finished rooms before the store stops taking calls, and there only the one it couldn't", async () => {
+		const { ada, stub } = fresh();
+
+		for (const title of ["First", "Second", "Third"]) {
+			// oxlint-disable-next-line no-await-in-loop -- one room after another
+			await adaEnters(ada, await review(ada, { ...REVIEWING, title }));
+		}
+
+		await run(ada.finishRooms());
+		const from = roomEnds.length;
+		let before: number | undefined;
+
+		await runInDurableObject(stub, (_object, state) => {
+			const holding = state.blockConcurrencyWhile.bind(state);
+
+			Object.assign(state, {
+				blockConcurrencyWhile: <T>(erase: () => Promise<T>) => {
+					before = roomEnds.length - from;
+
+					return holding(erase);
+				},
+			});
+		});
+
+		failNextRoomCall("remove");
+		await stub.erase();
+
+		// The failed one isn't counted, as its deletion never ran: two before, and that one then.
+		expect(before).toBe(2);
+		expect(roomEnds.slice(from)).toEqual(["remove", "remove", "remove"]);
+	});
+
+	it("lets the store's other calls run while it deletes many finished rooms", async () => {
+		const { ada, stub } = fresh();
+
+		for (let nth = 0; nth < 100; nth += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one room after another
+			await adaEnters(ada, await review(ada, { ...REVIEWING, title: `Review ${nth}` }));
+		}
+
+		await run(ada.finishRooms());
+		const from = roomEnds.length;
+		const erased = stub.erase();
+		let answeredAfter: number | undefined;
+
+		const read = run(ada.page("open", null, 1, "ada")).then(() => {
+			answeredAfter = roomEnds.length - from;
+		});
+
+		await Promise.all([erased, read]);
+
+		expect(roomEnds.length - from).toBe(100);
+		expect(answeredAfter).toBeLessThan(100);
+	}, 120_000);
+
 	it("ends every room it can as the store is erased, though one can't be deleted, and that one as the erase is tried again", async () => {
 		const { ada, stub } = fresh();
 		const firstId = await review(ada);
 		const first = await adaEnters(ada, firstId);
 		const secondId = await review(ada, { ...REVIEWING, title: "The other" });
 		const second = await adaEnters(ada, secondId);
-		failNextRoomCall("remove");
+		// Each once before the store stops taking calls, and one of them again as it is erased.
+		failNextRoomCall("remove", "remove", "remove");
 
 		const erased = await erasing(ada, stub).then(
 			() => "erased",

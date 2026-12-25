@@ -265,8 +265,14 @@ export interface RoomSockets<R> {
 		until: SocketEnd,
 	) => Effect.Effect<Response | undefined, never, Runs<R>>;
 	/**
+	 * Deletes the rooms that are finished and owed it, as the store's erasure begins, while it still
+	 * takes calls: however many there are, they don't hold it up. Never fails: what it leaves is
+	 * `erase`'s.
+	 */
+	readonly beforeErase: Effect.Effect<void, never, StoreServices | R>;
+	/**
 	 * Deletes every room still live or owed, before the store's storage is erased, calling none: one
-	 * it can't delete fails it.
+	 * it can't delete fails it. The store takes no other call meanwhile.
 	 */
 	readonly erase: Effect.Effect<void, never, StoreServices | R>;
 }
@@ -560,10 +566,10 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	}
 
 	/**
-	 * Deletes everything the store holds and closes the inboxes watching it. First it hands its
-	 * attention hints to the port, best effort within its budget; then it deletes each of its threads'
-	 * rooms still live or owed, which its operation `finishRooms` finished in the call before. A room it can't end,
-	 * as its storage or the room's deletion can fail, fails the erasure, which is logged and erases
+	 * Deletes everything the store holds and closes the inboxes watching it. First it deletes its
+	 * threads' rooms its operation `finishRooms` finished in the call before, while it still takes
+	 * calls. Then, taking none, it hands its attention hints to the port, best effort within its
+	 * budget, and deletes each room still live or owed. A room it can't end, as its storage or the room's deletion can fail, fails the erasure, which is logged and erases
 	 * nothing: no room outlives its store's storage, and running the erasure again finishes it,
 	 * handing over the hints still held. Those the port didn't take go with the rest, counted in one
 	 * line once they have (`core.attention_dropped`). Erased, it carries on as an empty store,
@@ -573,6 +579,10 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 * under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
+		if (this.#kind.rooms !== undefined) {
+			await this.#runtime.runPromise(this.#kind.rooms.beforeErase);
+		}
+
 		const unended = await this.ctx.blockConcurrencyWhile(async () => {
 			const undrained = await this.#drain();
 

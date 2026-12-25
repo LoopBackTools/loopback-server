@@ -252,22 +252,23 @@ export const silenceLeavingRooms = (name: string): (() => void) => {
 /** A call on a room here that a test can have fail, or the deletion of a room by its store. */
 type RoomCall = "closeEnded" | "documents" | "drop" | "dropAllBut" | "finish" | "remove" | "reset";
 
-/** The room calls that fail the next time they are made, once each. */
-const roomCallsFailing = new Set<RoomCall>();
+/** The room calls still to fail, each as many times as it stands here. */
+const roomCallsFailing: Array<RoomCall> = [];
 
 /**
- * Has the next of each call named fail once: a room's `closeEnded`, `documents`, `drop`, `dropAllBut`, `finish` or
+ * Has the next of each call named fail, once for each time it is named: a room's `closeEnded`, `documents`, `drop`, `dropAllBut`, `finish` or
  * `reset`, or a store's deletion of a room (`remove`), as a call to a room can.
  */
 export const failNextRoomCall = (...calls: ReadonlyArray<RoomCall>): void => {
-	for (const call of calls) {
-		roomCallsFailing.add(call);
-	}
+	roomCallsFailing.push(...calls);
 };
 
-/** Throws, once, if a test had the next `call` fail. */
+/** Throws if a test had the next `call` fail. */
 const failingRoomCall = (call: RoomCall): void => {
-	if (roomCallsFailing.delete(call)) {
+	const at = roomCallsFailing.indexOf(call);
+
+	if (at !== -1) {
+		roomCallsFailing.splice(at, 1);
 		throw new Error(`This room's ${call} failed.`);
 	}
 };

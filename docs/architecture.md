@@ -383,30 +383,32 @@ and nothing routes to it by a ref of its own.
 - **The store drives the room as the thread moves; the room never reads the thread.** Before its
   first socket, the room is seeded with the current version's diagrams at revision 0, whatever kind
   of thread it is, and the thread is marked live (`room_live`, on the thread: nothing else lists the
-  rooms). A new version starts it afresh (`reset`), a verdict, any reply but a question back, freezes
-  the version (`freeze`), and an agent's wait on the thread lists the agent among its peers until its
-  last wait ends. Closing the thread, by any reply that closes it, the agent's close or an expiry,
-  finishes the room (its sockets closed with 1000) and leaves it owed its deletion, which the store's
-  alarm pays a moment later in a call of its own: deleting a facet aborts any call still running on
-  it, as the finish still is as its answer lands, which the platform logs as an exception. Once it
-  is deleted, the thread is marked no longer live. The store's erasure ends every room still live
-  before its storage goes, as its `deleteAll` is not sure to end a running facet, in two calls the
-  core makes of the store: the operation `finishRooms`, called as the store's person through `call`
-  with its version envelope as every call is, finishes each room, and `erase`, the next, deletes each,
-  calling none first, which ends it whatever its state, so one that couldn't finish is ended all
-  the same. A room it can't delete fails the erasure once every other room is ended, as rooms it
-  can't list do (`core.rooms_unfinished`): it erases nothing, to be run again, both calls. A call
-  to a room that fails is logged (`core.room_unmoved`) and the thread's change stands; the next
-  socket admitted brings the room back to the thread's version. So is a read of it that fails for
-  an agent's read, which answers without what the room holds (below). One that closes someone's
+  rooms). A new version starts it afresh (`reset`), a verdict, any reply but a question back,
+  freezes the version (`freeze`), and an agent's wait on the thread lists the agent among its peers
+  until its last wait ends. Closing the thread, by any reply that closes it, the agent's close or an
+  expiry, finishes the room (its sockets closed with 1000) and leaves it owed its deletion, which
+  the store's alarm pays a moment later in a call of its own: deleting a facet aborts any call still
+  running on it, as the finish still is as its answer lands, which the platform logs as an
+  exception. Once it is deleted, the thread is marked no longer live. The store's erasure ends every
+  room still live before its storage goes, as its `deleteAll` is not sure to end a running facet, in
+  two calls the core makes of the store: the operation `finishRooms`, called as the store's person
+  through `call` with its version envelope as every call is, finishes each room, and `erase`, the
+  next, deletes each, calling none first, which ends it whatever its state, so one that couldn't
+  finish is ended all the same. The finished ones go before the store stops taking calls
+  (`deleteFinishedRooms`), with its other calls between, as the platform gives a store that takes
+  none 30 seconds (`blockConcurrencyWhile`) and a person may have thousands; what is left is deleted
+  then. A room it can't delete fails the erasure once every other room is ended, as rooms it can't
+  list do (`core.rooms_unfinished`): it erases nothing, to be run again, both calls. A call to a
+  room that fails is logged (`core.room_unmoved`) and the thread's change stands; the next socket
+  admitted brings the room back to the thread's version. So is a read of it that fails for an
+  agent's read, which answers without what the room holds (below). One that closes someone's
   sockets, or finishes the room, leaves what it owes on the thread's flag (2, a close of every
   socket but the owner's; 3, the room's finish, then its deletion; 4, its deletion alone, as every
-  finish leaves it), in the
-  same transaction as the store's alarm is set for it, and the alarm pays it (`roomsJob`), backing
-  off from 5–10 s to five minutes until it lands. A room owed its deletion is no longer live, so
-  nothing calls it again. The rooms job runs first in the alarm and pays only what was owed as it
-  began, so a room finished in a run, by it or by a job after it, is deleted in the next. The flag
-  is cleared only once the room is deleted.
+  finish leaves it), in the same transaction as the store's alarm is set for it, and the alarm pays
+  it (`roomsJob`), backing off from 5–10 s to five minutes until it lands. A room owed its deletion
+  is no longer live, so nothing calls it again. The rooms job runs first in the alarm and pays only
+  what was owed as it began, so a room finished in a run, by it or by a job after it, is deleted in
+  the next. The flag is cleared only once the room is deleted.
 - **A change in someone's access closes their room sockets with 4001,** as for feed sockets, and each
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
   where the change is made. As the owner changes a thread's audience, or takes out someone who is

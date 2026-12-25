@@ -720,9 +720,34 @@ export const finishRooms = Effect.fn("Space.finishRooms")(function* () {
 });
 
 /**
+ * Every room of the store's that is finished and owed its deletion, deleted as the store's erasure
+ * begins, before it stops taking calls (`Store.erase`). The platform gives a store that takes none 30
+ * seconds, and a person's thousands of rooms could take longer, so what is left for that time is
+ * only what this couldn't do. Each is paid as the store's alarm would pay it (`roomsJob`), and the
+ * store's other calls run between them: one its thread is owed anew meanwhile stays owed. It takes only what was owed as it began, and never fails: a room it can't delete, or the lot
+ * where it can't tell which they are, is logged and left to `deleteEveryRoom`.
+ */
+export const deleteFinishedRooms = Effect.gen(function* () {
+	const rooms = yield* Rooms;
+	const finished = (yield* rooms.debts).filter(({ debt }) => debt === "delete");
+
+	for (const { askId, debt } of finished) {
+		yield* rooms.settle(askId, debt, deleted(askId));
+	}
+}).pipe(
+	Effect.catchCause((cause) =>
+		Effect.logWarning(
+			"A store couldn't delete its finished rooms before it was erased, so it deletes them as it is",
+			cause,
+		).pipe(Effect.annotateLogs({ event: EVENTS.roomUnmoved })),
+	),
+);
+
+/**
  * Every room of the store's still live or owed, deleted as the store is erased, before its storage
  * goes: a room's sockets and storage are its own, which neither the store's closing of its own
- * sockets nor its `deleteAll` is sure to end. None is called first: its finish ran in the store's
+ * sockets nor its `deleteAll` is sure to end. Those finished are gone by then
+ * (`deleteFinishedRooms`), so it is what that left. None is called first: its finish ran in the store's
  * call before this one (`finishRooms`), and deleting a facet aborts any call to it still running.
  * Deleting it ends it whatever its state, so a room that couldn't finish is ended all the same. A
  * room that can't be deleted fails the erasure, once every other has been, as do live rooms that
