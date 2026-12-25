@@ -145,6 +145,11 @@ const SANCTIONED: ReadonlyArray<{
 		fragment: String.raw`The part of Loopback it is about, e.g. \"inbox\"`,
 		why: "submit_feedback's `product`, generated from the contract: the parts of Loopback a report may be about, each kind of deployment among them, for any deployment's agents to name",
 	},
+	{
+		file: "packages/server/src/edge/clients/codex.ts",
+		fragment: "The plugin's MCP server is hosted Loopback's",
+		why: "why a deployment of one's own goes into Codex's config: the plugin, which is published, connects to one deployment, and Codex has no setting for another",
+	},
 ];
 
 /** Whether the allow-list sanctions a line the words match. */
