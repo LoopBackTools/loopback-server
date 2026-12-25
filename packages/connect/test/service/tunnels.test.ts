@@ -518,20 +518,19 @@ describe("moving a Mac to a new address", () => {
 	});
 
 	it("asked again while one is under way, is the same move", async () => {
-		const { mac } = await withTunnel();
+		const { ada, mac } = await withTunnel();
 		CLOUD.full = true;
 		await mac.call("POST", "/tunnel/move");
 		await comes(mac, { move: "full" });
+		const names = await namesOf(ada);
 		CLOUD.full = false;
 		await mac.call("POST", "/tunnel/move");
 		await expect.poll(async () => (await tunnelOf(mac)).move).toBeUndefined();
 		await mac.call("POST", "/tunnel/move");
 
-		const names = new Set(
-			CLOUD.calls.filter((call) => call.startsWith("make ")).map((call) => call.slice(5)),
-		);
-
-		expect(names.size).toBe(2);
+		// Her own, as another person's store may make a tunnel on the same account meanwhile.
+		expect(names).toHaveLength(2);
+		expect(await namesOf(ada)).toEqual(names);
 	});
 
 	it("keeps its old tunnel where it comes back after 30 days and says the new address too early", async () => {
