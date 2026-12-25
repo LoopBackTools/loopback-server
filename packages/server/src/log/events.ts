@@ -15,7 +15,8 @@ export const EVENTS = {
 	coreNotConfigured: "core.not_configured",
 	/**
 	 * A store didn't answer a call to the core, as a new core's don't for its first seconds: a
-	 * warning, and the call fails as `StoreUnreachable`.
+	 * warning, and the call fails as `StoreUnreachable`. Or it stayed away from an agent's wait until
+	 * the wait ended: a warning, naming the ask, and the call is told to be made again.
 	 */
 	storeUnreachable: "core.store_unreachable",
 	/**

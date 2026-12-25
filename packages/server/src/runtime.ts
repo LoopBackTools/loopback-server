@@ -1,4 +1,5 @@
 import type { ManagedRuntime } from "effect";
+import type { StubOptions } from "./restart.ts";
 
 /**
  * Where a store is made, what it runs in, and how it is emptied, for every product's stores: the
@@ -83,16 +84,19 @@ export const LOCATION_RULE = `LOOPBACK_STORE_LOCATION must be unset, empty, or o
 
 /**
  * A store reached by its name, made at the deployment's location when it is made. One that is there
- * already is reached where it is, whatever the location says.
+ * already is reached where it is, whatever the location says. `options` are the ones the call it is
+ * reached for is sent with (`storeCalls`).
  */
 export const storeStub = <T extends Rpc.DurableObjectBranded | undefined>(
 	namespace: DurableObjectNamespace<T>,
 	name: string,
 	location: DurableObjectLocationHint | undefined,
+	options?: StubOptions,
 ): DurableObjectStub<T> =>
-	location === undefined
-		? namespace.getByName(name)
-		: namespace.getByName(name, { locationHint: location });
+	namespace.getByName(
+		name,
+		location === undefined ? options : { ...options, locationHint: location },
+	);
 
 /**
  * How long a store being emptied waits for what it was doing to end, in ms. Each fiber is interrupted,

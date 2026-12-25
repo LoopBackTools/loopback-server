@@ -1,5 +1,5 @@
 import { storeCalls } from "@loopbacktools/server/restart";
-import type { Calling } from "@loopbacktools/server/restart";
+import type { Calling, StubOptions } from "@loopbacktools/server/restart";
 import { locationOf, storeStub } from "@loopbacktools/server/runtime";
 import { Effect, Schema } from "effect";
 import { boardName, decodeExit, RESTART_REASON, StoreUnanswered } from "./rpc.ts";
@@ -56,10 +56,10 @@ export const storesOf = <Board extends Rpc.DurableObjectBranded>(
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env as the platform hands it, passed on for its location alone (`locationOf`), as the published board takes it
 	env: unknown,
 ) => ({
-	board: (space: string, board: string): DurableObjectStub<Board> =>
-		storeStub(bound(classes.Board), boardName(space, board), locationOf(env)),
-	directory: (space: string): DurableObjectStub<Directory> =>
-		storeStub(bound(classes.Directory), space, locationOf(env)),
+	board: (space: string, board: string, options?: StubOptions): DurableObjectStub<Board> =>
+		storeStub(bound(classes.Board), boardName(space, board), locationOf(env), options),
+	directory: (space: string, options?: StubOptions): DurableObjectStub<Directory> =>
+		storeStub(bound(classes.Directory), space, locationOf(env), options),
 	/** Throws as a store's call does while the Worker hasn't bound its boards' class. */
 	boardsBound: (): void => {
 		bound(classes.Board);
@@ -83,7 +83,7 @@ const calls = storeCalls(RESTART_REASON, unanswered);
  * Makes one call `send` makes to a store, as `storeCalls` reaches one: what it rejects with is a
  * defect, `StoreUnanswered` (`unanswered`), unless `safeTwice` says running it again is safe, and the
  * refusal is one to try again: then it is made again, within the bound every call to a store keeps.
- * `send` reaches the store on a fresh stub each time it runs.
+ * `send` reaches the store on a fresh stub each time it runs, made with the options it is handed.
  */
 export const reach = calls.reach;
 
@@ -120,10 +120,11 @@ const DIRECTORY_SAFE_TWICE: ReadonlySet<DirectoryOperation> = new Set<DirectoryO
 /**
  * Runs `operation` on `args` on the board `board` reaches, for the caller `envelope` names, and
  * answers as the board did: what it answered, the refusal it failed with, or what it died of
- * (`storeCalls`). `board` reaches it on a fresh stub each time the call is made.
+ * (`storeCalls`). `board` reaches it on a fresh stub each time the call is made, made with the options
+ * it is handed.
  */
 export const callBoard = (
-	board: () => StoreStub<BoardOperation, BoardEnvelope>,
+	board: (options?: StubOptions) => StoreStub<BoardOperation, BoardEnvelope>,
 	envelope: BoardEnvelope,
 	operation: BoardOperation,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- an operation's arguments cross the binding as they came, for the board to decode by the operation's own schema
@@ -133,7 +134,7 @@ export const callBoard = (
 	// Handed on as it is, the core's own answer would hold that call until the garbage collector took
 	// it, which the runtime warns of, so this keeps a copy of the JSON alone.
 	calls.answer(
-		async () => structuredClone(await board().call(operation, args, envelope)),
+		async (options) => structuredClone(await board(options).call(operation, args, envelope)),
 		BOARD_SAFE_TWICE.has(operation),
 		decodeExit,
 	);
@@ -142,11 +143,11 @@ export const callBoard = (
  * Runs `operation` on `args` in the workspace's directory `directory` reaches, for the code `calling`
  * names, and answers as the directory did, read as the operation answers (`DIRECTORY_ANSWERS`), as a
  * call to a board is. The directory answers no refusal, so what else the call fails with is a defect.
- * `directory` reaches it on a fresh stub each time the call is made. The core calls it so, and a
- * board telling it of itself (`Listing`).
+ * `directory` reaches it on a fresh stub each time the call is made, made with the options it is
+ * handed. The core calls it so, and a board telling it of itself (`Listing`).
  */
 export const callDirectory = <O extends DirectoryOperation>(
-	directory: () => StoreStub<DirectoryOperation, Calling>,
+	directory: (options?: StubOptions) => StoreStub<DirectoryOperation, Calling>,
 	calling: Calling,
 	operation: O,
 	args: DirectoryArguments<O>,
@@ -155,7 +156,7 @@ export const callDirectory = <O extends DirectoryOperation>(
 	// copy of the JSON alone is kept, so nothing holds the call until the garbage collector takes it.
 	calls
 		.answer(
-			async () => structuredClone(await directory().call(operation, args, calling)),
+			async (options) => structuredClone(await directory(options).call(operation, args, calling)),
 			DIRECTORY_SAFE_TWICE.has(operation),
 			decodeExit,
 		)

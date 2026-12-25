@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect, Exit, Option, Predicate } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
@@ -6,7 +7,7 @@ import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
-import { personClientFor, spaceClientFor } from "./stores.ts";
+import { personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 
 /** The core's own namespaces, as a core Worker binds them. */
 const bound = {
@@ -15,6 +16,9 @@ const bound = {
 };
 
 const ADA = { id: "ada", groups: [] };
+
+/** What a stub is made with for a call we try again ourselves: the platform then tries it no more. */
+const OURS_ALONE = { retry: { maxRetries: 0 } };
 
 /**
  * The core's `Space` namespace, whose first stubs are each broken by one of `refusals`, as a stub
@@ -55,8 +59,8 @@ const restarting = (...refusals: Array<unknown>) => {
 };
 
 /**
- * A namespace that records the options each store is reached by name with, and reaches the real
- * one: `seen` holds them in order.
+ * A namespace that records the options each store is reached with, by its name or its id, and reaches
+ * the real one: `seen` holds them in order.
  */
 const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
 	const seen: Array<DurableObjectNamespaceGetDurableObjectOptions | undefined> = [];
@@ -71,6 +75,14 @@ const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamesp
 				};
 			}
 
+			if (key === "get") {
+				return (id: DurableObjectId, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+					seen.push(options);
+
+					return target.get(id, options);
+				};
+			}
+
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, key);
 
@@ -82,6 +94,21 @@ const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamesp
 
 	return { namespace: () => namespace, seen };
 };
+
+/** What the stubs were made with that `call` reached its stores by, `watched` in turn. */
+const madeFor = <A, E, R>(
+	call: Effect.Effect<A, E, R>,
+	watched: ReadonlyArray<ReturnType<typeof recording>["seen"]>,
+) =>
+	Effect.gen(function* () {
+		for (const seen of watched) {
+			seen.length = 0;
+		}
+
+		yield* Effect.exit(call);
+
+		return watched.flat();
+	});
 
 describe("the core's spaces", () => {
 	// A core created seconds ago can run before its `Space` class is bound: `exports.Space` was
@@ -183,8 +210,8 @@ describe("the core's spaces", () => {
 			const name = crypto.randomUUID();
 			yield* spaces.workspace(name, ADA).page("open", null, 1);
 			yield* spaces.person(name, "ada", ADA).page("open", null, 1);
-			expect(space.seen).toEqual([{ locationHint: "weur" }]);
-			expect(person.seen).toEqual([{ locationHint: "weur" }]);
+			expect(space.seen).toEqual([{ ...OURS_ALONE, locationHint: "weur" }]);
+			expect(person.seen).toEqual([{ ...OURS_ALONE, locationHint: "weur" }]);
 		}).pipe(
 			Effect.provide(
 				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, "weur"),
@@ -212,6 +239,136 @@ describe("the core's spaces", () => {
 				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, undefined),
 			),
 		);
+	});
+
+	it.live(
+		"leaves a call to the platform's own tries only where we never try it again ourselves",
+		() => {
+			const space = recording(bound.space());
+			const person = recording(bound.person());
+
+			return Effect.gen(function* () {
+				const spaces = yield* Spaces;
+				const name = crypto.randomUUID();
+
+				const ada = spaces.person(name, "ada", ADA);
+				const upgrade = { headers: { Upgrade: "websocket" } };
+
+				const ours: ReadonlyArray<readonly [string, Effect.Effect<unknown, unknown>]> = [
+					["a workspace's read", spaces.workspace(name, ADA).page("open", null, 1)],
+					["a person's read", ada.page("open", null, 1)],
+					[
+						"a read by the workspace's ref",
+						Effect.suspend(() => {
+							const found = Option.getOrThrow(spaces.byRef(spaces.refOf(name)));
+
+							return found.kind === "space" ? found.client.people() : Effect.void;
+						}),
+					],
+					[
+						"a read by a person's ref",
+						Effect.suspend(() => {
+							const found = Option.getOrThrow(spaces.byRef(spaces.refOf(name, "ada")));
+
+							return found.kind === "person" ? found.client.findUpload("none") : Effect.void;
+						}),
+					],
+					["whether it serves", spaces.ready(name)],
+					[
+						"an inbox's socket",
+						spaces.connect(
+							spaces.refOf(name),
+							"no ticket",
+							new Request("https://core/events", upgrade),
+						),
+					],
+					["an agent's wait", Effect.scoped(spaces.wait(name, "ada", "none", 0))],
+				];
+
+				for (const [what, call] of ours) {
+					expect(yield* madeFor(call, [space.seen, person.seen]), what).toEqual([OURS_ALONE]);
+				}
+
+				const once: ReadonlyArray<readonly [string, Effect.Effect<unknown, unknown>]> = [
+					["a reply", ada.reply("none", { outcome: "dismissed" }, { id: "ada" })],
+					["a ticket", spaces.workspace(name, ADA).issueTicket("ada")],
+				];
+
+				for (const [what, call] of once) {
+					expect(yield* madeFor(call, [space.seen, person.seen]), what).toEqual([undefined]);
+				}
+
+				// The workspace's mark that bo is leaving, and its end, then bo's rooms and their store.
+				yield* spaces.person(name, "bo", { id: "bo", groups: [] }).page("open", null, 1);
+
+				const removed = yield* madeFor(
+					spaces.removePerson(name, "bo", () => Effect.void),
+					[space.seen, person.seen],
+				);
+
+				expect(removed).toEqual([OURS_ALONE, OURS_ALONE, OURS_ALONE, OURS_ALONE]);
+
+				// Someone the workspace lists, so that erasing it reaches both kinds of store.
+				yield* ada.open({
+					actor: { id: "ada" },
+					kind: "question",
+					input: { questions: [{ question: "Erased?" }], project: "spaces" },
+				});
+
+				const erased = yield* madeFor(
+					spaces.erase(name, () => Effect.void),
+					[space.seen, person.seen],
+				);
+
+				// The workspace's list and its erasure, then the person's rooms and their erasure.
+				expect(erased).toEqual([OURS_ALONE, OURS_ALONE, OURS_ALONE, OURS_ALONE]);
+			}).pipe(
+				Effect.provide(
+					Spaces.layer({ space: space.namespace, person: person.namespace }, caller, undefined),
+				),
+			);
+		},
+	);
+
+	it.live("does so where one store reaches another, too", () => {
+		const space = recording(bound.space());
+		const person = recording(bound.person());
+
+		return Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			const name = crypto.randomUUID();
+
+			// Each store reaches the other's kind through a namespace that notes how.
+			yield* Effect.promise(() =>
+				runInDurableObject(personStub(name, "ada"), (_object, state) => {
+					Object.defineProperty(state, "exports", {
+						value: Object.create(state.exports, { Space: { value: space.namespace() } }),
+					});
+				}),
+			);
+
+			yield* Effect.promise(() =>
+				runInDurableObject(workspaceStub(name), (_object, state) => {
+					Object.defineProperty(state, "exports", {
+						value: Object.create(state.exports, { Person: { value: person.namespace() } }),
+					});
+				}),
+			);
+
+			// A person's store registers with its workspace's at its first call.
+			yield* spaces.person(name, "ada", ADA).page("open", null, 1);
+			expect(space.seen).toEqual([OURS_ALONE]);
+
+			// The workspace's store reads, and answers, another's ask in its owner's store.
+			const bo = spaces.workspace(name, { id: "bo", groups: [] });
+			yield* Effect.exit(bo.readTheirs("ada", "none"));
+			expect(person.seen).toEqual([OURS_ALONE]);
+			person.seen.length = 0;
+			yield* Effect.exit(bo.replyTheirs("ada", "none", { outcome: "dismissed" }, { id: "bo" }));
+			// It may read the ask first: the reply itself is the last.
+			expect(person.seen.at(-1)).toBeUndefined();
+			expect(person.seen.length).toBeGreaterThan(0);
+		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined)));
 	});
 
 	it.effect("reaches a store by the ref its upload addresses and tickets carry", () =>

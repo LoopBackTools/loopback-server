@@ -1066,14 +1066,14 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 				).Person;
 
 				const owner = personClient(
-					() => {
+					(options) => {
 						if (space === undefined) {
 							throw new Error(
 								"The workspace's store reached a person's store before it knew its own name.",
 							);
 						}
 
-						return storeStub(namespace, personName(space, person), locationOf(env));
+						return storeStub(namespace, personName(space, person), locationOf(env), options);
 					},
 					{
 						revision: REVISION,

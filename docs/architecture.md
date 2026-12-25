@@ -1074,6 +1074,20 @@ never aborts the request's signal when a client disconnects. The test Worker set
 (`test/edge/cloudflare.config.ts`). Check a deployment's handling of a departed agent on a deployed
 stage, never only locally, where workerd also breaks a callback's stub when its client aborts.
 
+### A store that has gone away
+
+A wait's socket drops when its store restarts, moves onto newer code or can't be reached. The wait opens
+it again (`replyTo`, `src/core/agent.ts`), after pauses from 100 ms, doubling, to 5 s, each with jitter,
+and calls `progress` before each try, so the client hears that the call is alive and one that has gone
+ends it. Each try is ours alone: the stub is made with the platform's own tries off (`OURS_ALONE`), which
+would hold it for up to 10 s in silence. A lap with the socket alive starts the count again.
+
+After two minutes of pauses in a row (`AWAY_MS`) the wait ends as its budget does: "No reply yet", with the
+same call named as the next move, which rejoins the ask. The core notes it as a warning,
+`core.store_unreachable`, naming the ask. A store that goes away as the reply is taken is waited for in the
+same way, since each of those calls is safe to run twice. A task's check (`heldTask`) opens its socket once,
+and is answered as a plain look where it can't.
+
 ### A request's body
 
 The edge takes in each request's body once, whole, before anything reads it (`takeIn`,

@@ -9,7 +9,8 @@ import {
 	RPC_REVISION,
 } from "@loopbacktools/server/log";
 import type { MessagesError, ServiceResult } from "@loopbacktools/server/log";
-import { buildOf, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
+import { buildOf, OURS_ALONE, Outdated, OUTDATED_RETRY } from "@loopbacktools/server/restart";
+import type { StubOptions } from "@loopbacktools/server/restart";
 import { LOCATION_RULE, locationOf } from "@loopbacktools/server/runtime";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Context, Data, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
@@ -120,8 +121,12 @@ const RETRY_AFTER_SECONDS = 5;
 class Stores extends Context.Service<
 	Stores,
 	{
-		readonly board: (space: string, board: string) => DurableObjectStub<Board>;
-		readonly directory: (space: string) => DurableObjectStub<Directory>;
+		readonly board: (
+			space: string,
+			board: string,
+			options?: StubOptions,
+		) => DurableObjectStub<Board>;
+		readonly directory: (space: string, options?: StubOptions) => DurableObjectStub<Directory>;
 		/** Throws as a store's call does while the Worker hasn't bound its boards' class (`storesOf`). */
 		readonly boardsBound: () => void;
 		/** The build of the code calling them, from the Worker's version metadata, where it has one. */
@@ -136,9 +141,11 @@ class Stores extends Context.Service<
  * restarts onto the new code (`RESTARTING_STATUS`), so the upgrade is made again, as a call it
  * refused `Outdated` is (`OUTDATED_RETRY`); one still refused once the tries are spent was never
  * answered on its merits, and dies as one that never answered (`StoreUnanswered`). `send` reaches the
- * board on a fresh stub each time it runs.
+ * board on a fresh stub each time it runs, made with the options it is handed.
  */
-export const boardSocket = (send: () => Promise<Response>): Effect.Effect<Response> =>
+export const boardSocket = (
+	send: (options: StubOptions | undefined) => Promise<Response>,
+): Effect.Effect<Response> =>
 	reach(send, true).pipe(
 		Effect.flatMap((answer) =>
 			answer.status === RESTARTING_STATUS
@@ -176,7 +183,12 @@ const onBoard = (
 			reads: readsOf(caller),
 		};
 
-		return yield* callBoard(() => stores.board(caller.space, board), envelope, operation, args);
+		return yield* callBoard(
+			(options) => stores.board(caller.space, board, options),
+			envelope,
+			operation,
+			args,
+		);
 	});
 
 /**
@@ -191,7 +203,7 @@ const inDirectory = <O extends DirectoryOperation>(
 ) =>
 	Effect.flatMap(Stores, (stores) =>
 		callDirectory(
-			() => stores.directory(space),
+			(options) => stores.directory(space, options),
 			{ revision: REVISION, build: stores.build },
 			operation,
 			args,
@@ -357,14 +369,15 @@ const waitBoard = (input: WaitInput): Effect.Effect<string, BoardInvalid | NameN
 /**
  * The board's object, for the socket a wait opens on it, its upgrade naming the code that opens it
  * (`handedOn`). A board on older code refuses it while it restarts, and the wait opens it again, as it
- * does a socket that dropped.
+ * does a socket that dropped. So each try is ours alone (`OURS_ALONE`): the platform's own would hold
+ * one for up to 10 s, with nothing said to the caller.
  */
 const boardFetch = (caller: MessagesCaller, board: string) =>
 	Effect.map(
 		Stores,
 		(stores) => (request: Request) =>
 			stores
-				.board(caller.space, board)
+				.board(caller.space, board, OURS_ALONE)
 				.fetch(handedOn(request, { revision: REVISION, build: stores.build })),
 	);
 
@@ -407,14 +420,16 @@ const waitHeld = Effect.fn("MessagesCore.wait")(function* (
 	const later: Looking =
 		waitFor.passedAck === undefined ? opened : { ...opened, passedAck: waitFor.passedAck };
 
-	const again = Effect.map(look(later), ({ page }) => ({ ...page, ...flags }));
+	const again = Effect.map(look(later), ({ page }) => page);
 
-	return yield* holdWait(wait, {
+	const page = yield* holdWait(wait, {
 		open: openWait(yield* boardFetch(caller, board), waitFor),
 		look: again,
 		ended: waitFor.name === null ? Effect.fail(new NameNotHeld()) : again,
 		after: waitFor.after,
 	});
+
+	return { ...page, ...flags };
 });
 
 /**
@@ -566,9 +581,9 @@ const live = Effect.fn("MessagesCore.live")(function* (
 	const board = yield* checkBoard(input.board);
 	const stores = yield* Stores;
 
-	const answer = yield* boardSocket(() =>
+	const answer = yield* boardSocket((options) =>
 		stores
-			.board(caller.space, board)
+			.board(caller.space, board, options)
 			.fetch(handedOn(request, { revision: REVISION, build: stores.build })),
 	);
 
@@ -666,8 +681,10 @@ const erase = (space: string) =>
 		const stores = yield* Stores;
 		const known = yield* inDirectory(space, "known", undefined);
 
-		yield* everyOf(known, (board) => reach(() => stores.board(space, board).erase(), true));
-		yield* reach(() => stores.directory(space).erase(), true);
+		yield* everyOf(known, (board) =>
+			reach((options) => stores.board(space, board, options).erase(), true),
+		);
+		yield* reach((options) => stores.directory(space, options).erase(), true);
 	});
 
 /**

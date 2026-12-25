@@ -425,8 +425,11 @@ const noteLeft = (left: CallerLeft) =>
 		}),
 	);
 
-/** How many times a wait reconnects in a row, its socket dropping each time, before it gives up. */
-const RECONNECTS = 8;
+/**
+ * The longest pause between two tries at opening a wait's socket again, in ms, before its jitter makes
+ * it up to half as long again. The caller is told before each that the call is alive.
+ */
+const PAUSE_AT_MOST_MS = 5000;
 
 /**
  * The longest a held wait or a check is held, whatever its wait allows: a client gives up on a
@@ -450,7 +453,7 @@ export interface Holding<R> {
 	readonly open: Effect.Effect<Waiter, WaitUnavailable | WaitEnded, Scope.Scope>;
 	readonly look: Effect.Effect<Page, Refusal, R>;
 	readonly ended: Effect.Effect<Page, Refusal, R>;
-	/** The cursor the wait waits after: the head a caller that left is answered with. */
+	/** The cursor the wait waits after: the head of an answer the board wasn't asked for. */
 	readonly after: number;
 }
 
@@ -458,7 +461,10 @@ export interface Holding<R> {
 export const answers = (page: Page): boolean =>
 	page.entries.length > 0 || page.replaced === true || (page.reported ?? 0) > 0;
 
-/** What a wait whose caller has gone is answered: nothing, at the cursor it waited after. */
+/**
+ * What a wait is answered whose caller has gone, or whose board is away as its time runs out: nothing,
+ * at the cursor it waited after.
+ */
 const nothingAfter = (after: number): Page => ({
 	entries: [],
 	threads: [],
@@ -471,10 +477,14 @@ const nothingAfter = (after: number): Page => ({
  * board, which can sleep meanwhile: it wakes the socket when something the wait waits for is
  * written. Every lap the wait pings the socket and tells the caller it is alive. A socket dropped
  * under the wait, by a restart or by the board moving onto new code, is opened again, after a backoff
- * that grows while it keeps dropping. When the board wakes it, the caller is asked once more whether
- * it is still there before the board is asked for what came, which the board hands over, and a
- * caller that has gone, at that or at any lap, stops the wait and leaves what came for the next,
- * noted in one INFO line. A call still waiting once its budget, from when the wait began, has run out
+ * that grows while it keeps dropping, for as long as the call is held. Before each try the caller is
+ * told that the call is alive, so one that has gone ends it there too. A call whose time runs out while
+ * its board is away answers nothing, without a last look, which would wait for that board past the
+ * call's end: what came stays owed, and the agent's next call looks for it at once. When the board
+ * wakes it, the caller is asked once more whether it is still there before the board is asked for
+ * what came, which the board hands over, and a caller that has gone, at that or at any lap, stops the
+ * wait and leaves what came for the next, noted in one INFO line. A call still waiting once its
+ * budget, from when the wait began, has run out
  * looks once more, and answers what it finds, which is nothing unless a wake was missed. A wait the
  * board ended, as its claim did, answers `ended`, which says why.
  */
@@ -558,13 +568,15 @@ export const holdWait = <R>(wait: Wait, holding: Holding<R>): Effect.Effect<Page
 				return taken;
 			}
 
+			const pause = Math.min(100 * 2 ** drops, PAUSE_AT_MOST_MS) * (0.5 + Math.random());
 			drops += 1;
+			yield* Effect.sleep(Math.max(0, Math.min(pause, until - Date.now())));
 
-			if (drops > RECONNECTS) {
-				return yield* Effect.die(new Error("A wait on a board kept dropping."));
+			if (until - Date.now() <= 0) {
+				return nothingAfter(holding.after);
 			}
 
-			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5000) * (0.5 + Math.random()));
+			yield* stillThere(false);
 		}
 	}).pipe(
 		Effect.catchTag("CallerLeft", (left) => Effect.as(noteLeft(left), nothingAfter(holding.after))),

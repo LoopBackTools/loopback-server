@@ -1,7 +1,7 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
 import { alarmTime, buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
-import type { Calling, Running } from "@loopbacktools/server/restart";
+import type { Calling, Running, StubOptions } from "@loopbacktools/server/restart";
 import { StoreRuntime } from "@loopbacktools/server/runtime";
 import { answerClose } from "@loopbacktools/server/sockets";
 import { DurableObject } from "cloudflare:workers";
@@ -183,7 +183,8 @@ const listingOf = (
 
 	// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory, which
 	// the runtime binds in `exports`, each undefined until it is bound.
-	const directory = () => storesOf(ctx.exports as StoreClasses<Board>, env).directory(here.space);
+	const directory = (options?: StubOptions) =>
+		storesOf(ctx.exports as StoreClasses<Board>, env).directory(here.space, options);
 
 	return Listing.of({
 		reachedWith: (person) =>

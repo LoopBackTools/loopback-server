@@ -34,6 +34,8 @@ import type {
 	Caller as Version,
 } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
+import { OURS_ALONE } from "../restart.ts";
+import type { StubOptions } from "../restart.ts";
 import { storeStub } from "../runtime.ts";
 
 /** A store that could not take a wait just now: restarting onto new code, or unreachable. */
@@ -248,10 +250,12 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 	) => {
 		const spaceStores = () => bound(namespaces.space());
 		const personStores = () => bound(namespaces.person());
-		const workspaceStub = (space: string) => storeStub(spaceStores(), space, location);
 
-		const personStub = (space: string, person: string) =>
-			storeStub(personStores(), personName(space, person), location);
+		const workspaceStub = (space: string, options?: StubOptions) =>
+			storeStub(spaceStores(), space, location, options);
+
+		const personStub = (space: string, person: string, options?: StubOptions) =>
+			storeStub(personStores(), personName(space, person), location, options);
 
 		const refOf = (space: string, person?: string) =>
 			person === undefined
@@ -262,15 +266,21 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 		const stubByRef = (
 			ref: string,
 		):
-			| { readonly kind: "space"; readonly stub: () => DurableObjectStub<Space> }
-			| { readonly kind: "person"; readonly stub: () => DurableObjectStub<Person> }
+			| {
+					readonly kind: "space";
+					readonly stub: (options?: StubOptions) => DurableObjectStub<Space>;
+			  }
+			| {
+					readonly kind: "person";
+					readonly stub: (options?: StubOptions) => DurableObjectStub<Person>;
+			  }
 			| undefined => {
 			const person = PERSON_REF.exec(ref)?.[1];
 
 			if (person !== undefined) {
 				const id = personStores().idFromString(person);
 
-				return { kind: "person", stub: () => personStores().get(id) };
+				return { kind: "person", stub: (options) => personStores().get(id, options) };
 			}
 
 			if (!SPACE_REF.test(ref)) {
@@ -279,7 +289,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 
 			const id = spaceStores().idFromString(ref);
 
-			return { kind: "space", stub: () => spaceStores().get(id) };
+			return { kind: "space", stub: (options) => spaceStores().get(id, options) };
 		};
 
 		/** A request to a store, named by this code alone, whatever it brought with it. */
@@ -308,7 +318,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 				const called = envelope(reader, { space, person });
 
 				return personClient(
-					() => personStub(space, person),
+					(options) => personStub(space, person, options),
 					learns === false ? { ...called, learns } : called,
 				);
 			};
@@ -328,18 +338,21 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 							Effect.asVoid,
 							Effect.catchTag("SpaceErasing", () => Effect.void),
 						),
-					callSpace(() => personStub(space, person).erase(), true),
+					callSpace((options) => personStub(space, person, options).erase(), true),
 				);
 
 			return Spaces.of({
 				workspace: (space, reader) =>
-					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
+					spaceClient((options) => workspaceStub(space, options), envelope(reader, { space })),
 				person: personOf,
 				// The people's stores' class is read, never a store of it: none is made.
 				ready: Effect.fn("Spaces.ready")(function* (space: string) {
 					personStores();
 
-					yield* spaceClient(() => workspaceStub(space), envelope(NO_READER, { space })).ready();
+					yield* spaceClient(
+						(options) => workspaceStub(space, options),
+						envelope(NO_READER, { space }),
+					).ready();
 				}),
 				refOf,
 				byRef: (ref) => {
@@ -382,8 +395,10 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					url.searchParams.set("ticket", secret);
 					const handed = new Request(url, { method: request.method, headers: upgradeOf(request) });
 
-					return yield* callSpace(() => found.stub().fetch(named(handed)), true);
+					return yield* callSpace((options) => found.stub(options).fetch(named(handed)), true);
 				}),
+				// Tried once: a wait that can't open is opened again by its call (`replyTo`), or its task is
+				// looked at again, so the platform tries none of its own.
 				wait: Effect.fn("Spaces.wait")(function* (
 					space: string,
 					person: string,
@@ -401,7 +416,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 							});
 
 							const response = yield* Effect.tryPromise({
-								try: () => personStub(space, person).fetch(named(upgrade)),
+								try: () => personStub(space, person, OURS_ALONE).fetch(named(upgrade)),
 								catch: (cause) => new SpaceUnavailable({ cause }),
 							});
 
@@ -461,7 +476,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					alongside: (ref: string) => Effect.Effect<void>,
 				) {
 					const people = yield* spaceClient(
-						() => workspaceStub(space),
+						(options) => workspaceStub(space, options),
 						envelope(NO_READER, { space }),
 					).beginErase();
 
@@ -471,14 +486,18 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 						{ concurrency: "unbounded", discard: true },
 					);
 					yield* alongside(refOf(space));
-					yield* callSpace(() => workspaceStub(space).erase(), true);
+					yield* callSpace((options) => workspaceStub(space, options).erase(), true);
 				}),
 				removePerson: Effect.fn("Spaces.removePerson")(function* (
 					space: string,
 					person: string,
 					alongside: (ref: string) => Effect.Effect<void>,
 				) {
-					const workspace = spaceClient(() => workspaceStub(space), envelope(NO_READER, { space }));
+					const workspace = spaceClient(
+						(options) => workspaceStub(space, options),
+						envelope(NO_READER, { space }),
+					);
+
 					const { registered, sharedWith, epoch } = yield* workspace.beginRemoval(person);
 
 					// An owner's store erased with its owner, which doesn't know whose it is, holds none.

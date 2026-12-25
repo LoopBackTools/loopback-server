@@ -25,6 +25,7 @@ import {
 } from "../domain/errors.ts";
 import type { Reading } from "../domain/reader.ts";
 import { Outdated, restartReason, storeCalls } from "../../restart.ts";
+import type { StubOptions } from "../../restart.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
@@ -247,29 +248,36 @@ const spaces = storeCalls(RESTART_REASON, (cause) => new SpaceUnreachable({ caus
 
 /**
  * Sends one call to a space. `send` must reach it on a fresh stub each time it runs, since a stub is
- * no use once its object has reset. A call the object never answered is a defect, `SpaceUnreachable`
- * carrying what the platform last rejected it with, unless `safeTwice` says running it again is
- * safe: then it is tried again while the refusal is retryable, within the bound every call to a store
- * keeps, and is that defect once the tries are spent (`storeCalls`).
+ * no use once its object has reset, made with the options it is handed. A call the object never
+ * answered is a defect, `SpaceUnreachable` carrying what the platform last rejected it with, unless
+ * `safeTwice` says running it again is safe: then it is tried again while the refusal is retryable,
+ * within the bound every call to a store keeps, and is that defect once the tries are spent
+ * (`storeCalls`).
  */
 export const callSpace = spaces.reach;
 
 /**
  * A typed client builder for one kind of store, over its operations table: `idempotent` names the
- * operations that are safe to run twice. Each client is for one store, reached through `stub`, and
- * every call carries `envelope`. Each call is decoded back into the operation's own success value
- * or tagged error. A call the object never answered is tried again on a fresh stub when the operation
- * is safe to run twice and the refusal is retryable: marked so by Cloudflare, as it advises, or a
- * reset, by a deploy or by the store's own restart onto newer code. Otherwise, and always when the
- * object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran
- * nothing, so it is tried again whatever it is, until the store is on the new code; one it still
- * refuses so once the tries are spent was never answered on its merits, and is `SpaceUnreachable`
- * too. `Refusal` is a failure the store may answer any call with, beyond the operation's own: a
- * person's store refuses every call as `SpaceErasing` while it can't learn whose it is.
+ * operations that are safe to run twice, and `briefly` those of them that aren't once some time has
+ * gone by. Each client is for one store, reached through `stub`, made with the options each call is
+ * sent with, and every call carries `envelope`. Each call is decoded back into the operation's own
+ * success value or tagged error. A call the object never answered is tried again on a fresh stub
+ * when the operation is safe to run twice and the refusal is retryable: marked so by Cloudflare, as
+ * it advises, or a reset, by a deploy or by the store's own restart onto newer code. Otherwise, and
+ * always when the object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused
+ * as `Outdated` ran nothing, so it is tried again whatever it is, until the store is on the new
+ * code; one it still refuses so once the tries are spent was never answered on its merits, and is
+ * `SpaceUnreachable` too. `Refusal` is a failure the store may answer any call with, beyond the
+ * operation's own: a person's store refuses every call as `SpaceErasing` while it can't learn whose
+ * it is.
  */
 export const storeClient =
-	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
-	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
+	<Ops extends Table, Refusal = never>(
+		operations: Ops,
+		idempotent: ReadonlySet<keyof Ops>,
+		briefly: ReadonlySet<keyof Ops> = new Set(),
+	) =>
+	(stub: (options?: StubOptions) => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
 		// SAFETY: the client holds one entry for each operation of the table, by its name, which calls
 		// that operation in the store and answers as it does, failing as well with the store's Refusal.
 		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the client is built from its table at run time, an object TypeScript types by a string index, which it relates to no type mapped over a generic table's names, so no single assertion reaches the client's type, and no check could tell its functions' types
@@ -285,8 +293,8 @@ export const storeClient =
 					method,
 					(...args: Array<unknown>) =>
 						spaces.answer(
-							() => stub().call(method, args, envelope),
-							idempotent.has(method),
+							(options) => stub(options).call(method, args, envelope),
+							idempotent.has(method) && (briefly.has(method) ? "briefly" : true),
 							decodeExit,
 						),
 				];
@@ -344,6 +352,13 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 ]);
 
 /**
+ * Of those, what a second run may do harm by once some time has gone by. A turn's end (`terminal`)
+ * closes every prompt its session has open, whichever turn asked: where the first run went through and
+ * its answer was lost, a second one, seconds later, may close what the next turn has just asked.
+ */
+const PERSON_BRIEFLY = new Set<keyof typeof personOperations>(["terminal"]);
+
+/**
  * The client for a person's store, reached by its name. Every call may fail as `SpaceErasing`
  * besides: a person's store that must learn whose it is (`Person.admit`) while its workspace is
  * erased, or its person removed, can't join the registry, and refuses the call.
@@ -351,12 +366,14 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 export const personClient = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
 	PERSON_SAFE_TWICE,
+	PERSON_BRIEFLY,
 );
 
 /** A person's store's client by ref, before its refusal is read as the upload's. */
 const personClientOfRef = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
 	PERSON_SAFE_TWICE,
+	PERSON_BRIEFLY,
 );
 
 /**
@@ -366,7 +383,10 @@ const personClientOfRef = storeClient<typeof personOperations, SpaceErasing>(
  * call as `SpaceErasing`, which this answers as the upload being gone (`UploadNotFound`), so its PUT
  * answers 404 "No such upload.".
  */
-export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope) =>
+export const personClientByRef = (
+	stub: (options?: StubOptions) => StoreStub,
+	envelope: CallEnvelope,
+) =>
 	// SAFETY: each entry is the person's client's own call by its name, answering as it does but
 	// with SpaceErasing read as UploadNotFound, the PersonByRefClient's refusal in its place.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the client is built from the person's client at run time, an object TypeScript types by a string index, which it relates to no client's type, and no check could tell its functions' types

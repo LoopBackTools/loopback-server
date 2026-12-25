@@ -1,6 +1,6 @@
 import { SafeMessage } from "@loopbacktools/server/log";
 import { buildOf, Outdated, restartReason, storeCalls } from "@loopbacktools/server/restart";
-import type { Calling } from "@loopbacktools/server/restart";
+import type { Calling, StubOptions } from "@loopbacktools/server/restart";
 import { Data, Effect, Exit, Schema } from "effect";
 import type {
 	AddressRequest,
@@ -267,18 +267,10 @@ export interface StoreStub {
 	readonly fetch: (request: Request) => Promise<Response>;
 }
 
-/**
- * What a stub is made with: how often the platform itself may try a call again that never reached the store,
- * and until when, in ms from its start. It runs nothing twice. Without it, that is 4 times in 10 seconds.
- */
-export interface StubOptions extends DurableObjectNamespaceGetDurableObjectOptions {
-	readonly retry: { readonly maxRetries: number; readonly timeoutMs?: number };
-}
+/** What a store's namespace makes a stub with, for whoever hands `storeOf` one. */
+export type { StubOptions } from "@loopbacktools/server/restart";
 
-/** Never, as we try again ourselves: each of our tries would otherwise be up to five. */
-const OURS: StubOptions = { retry: { maxRetries: 0 } };
-
-/** Once, and soon: a Mac is told within 5 seconds that its store can't be reached. */
+/** The platform tries once more, and soon: a Mac is told within 5 seconds that its store can't be reached. */
 const DIALLING: StubOptions = { retry: { maxRetries: 1, timeoutMs: 2000 } };
 
 /** The store never answered: it was reset, overloaded or restarting, each time it was asked. */
@@ -340,9 +332,10 @@ export const storeOf = (
 	const ask = <A, C extends ProblemCode>(
 		send: (store: StoreStub) => Promise<Answer<A, C>>,
 		safeTwice: boolean,
-		options = safeTwice ? OURS : undefined,
+		/** In place of what `storeCalls` has the stub made with. */
+		instead?: StubOptions,
 	): Effect.Effect<A, Refusal<C | "retry_later">> =>
-		later(answer(async () => send(stub(options)), safeTwice, exitOf<A, C>));
+		later(answer(async (options) => send(stub(instead ?? options)), safeTwice, exitOf<A, C>));
 
 	return {
 		devices: (by: BySignIn, may: May) =>

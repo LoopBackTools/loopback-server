@@ -78,7 +78,10 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 		};
 
 		return Effect.succeed(
-			spaceClient(() => storeStub(namespace, name.space, locationOf(env)), envelope),
+			spaceClient(
+				(options) => storeStub(namespace, name.space, locationOf(env), options),
+				envelope,
+			),
 		);
 	});
 

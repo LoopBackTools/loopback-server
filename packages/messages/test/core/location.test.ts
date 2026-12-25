@@ -5,6 +5,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { Claimed } from "../../src/contract/schema.ts";
 import { boardName, decodeExit } from "../../src/core/rpc.ts";
+import { liveUpgrade } from "../../src/rpc/index.ts";
 import type { MessagesWireCaller } from "../../src/rpc/wire.ts";
 import { boardIn, callerIn, freshSpace } from "./messages.ts";
 import { coreAt, PLACED } from "./worker.ts";
@@ -43,7 +44,11 @@ describe("where Messages' stores are made", () => {
 
 		expect(placed.seen).toEqual([
 			{ store: "Board", name: boardName(space, "alpha"), options: { locationHint: "weur" } },
-			{ store: "Directory", name: space, options: { locationHint: "weur" } },
+			{
+				store: "Directory",
+				name: space,
+				options: { locationHint: "weur", retry: { maxRetries: 0 } },
+			},
 		]);
 	});
 
@@ -58,15 +63,15 @@ describe("where Messages' stores are made", () => {
 
 		expect(unplaced.seen).toEqual([
 			{ store: "Board", name: boardName(space, "alpha"), options: undefined },
-			{ store: "Directory", name: space, options: undefined },
+			{ store: "Directory", name: space, options: { retry: { maxRetries: 0 } } },
 		]);
 	});
 
 	it.effect("is the same for a directory that a board is the first to reach", () =>
 		Effect.gen(function* () {
 			for (const [board, options] of [
-				["placed-weur", { locationHint: "weur" }],
-				["placed-", undefined],
+				["placed-weur", { locationHint: "weur", retry: { maxRetries: 0 } }],
+				["placed-", { retry: { maxRetries: 0 } }],
 			] as const) {
 				const space = freshSpace();
 				const stub = exports.PlacedBoard.getByName(boardName(space, board));
@@ -128,5 +133,73 @@ describe("where Messages' stores are made", () => {
 
 		expect(LOCATION_RULE).not.toContain("the-moon");
 		expect(misplaced.seen).toEqual([]);
+	});
+});
+
+/** What a stub is made with for a call we try again ourselves: the platform then tries it no more. */
+const OURS_ALONE = { retry: { maxRetries: 0 } };
+
+describe("who tries a call to Messages' stores again", () => {
+	it("is us alone where a second run does no harm, and the platform alone where it may", async () => {
+		const space = freshSpace();
+		const { core, seen } = coreAt(createExecutionContext(), env);
+		const caller = atTwo(space);
+
+		/** The stores `call` reached, in order, and what each one's stub was made with. */
+		const madeFor = async (call: () => Promise<object>) => {
+			seen.length = 0;
+			await call();
+
+			return seen.map(({ store, options }) => [store, options]);
+		};
+
+		expect(await madeFor(() => core.claim(caller, { board: "alpha", name: "reviewer" }))).toEqual([
+			["Board", undefined],
+		]);
+
+		expect(await madeFor(() => core.follow(caller, { board: "alpha", after: 0 }))).toEqual([
+			["Board", OURS_ALONE],
+		]);
+
+		expect(
+			await madeFor(async () => {
+				const opened = await core.fetch(
+					liveUpgrade(
+						{ caller: callerIn(space), input: { board: "alpha" }, until: Infinity },
+						{ Upgrade: "websocket" },
+					),
+				);
+
+				expect(opened.status).toBe(101);
+				opened.webSocket?.accept();
+				opened.webSocket?.close(1000, "Done.");
+
+				return opened;
+			}),
+		).toEqual([["Board", OURS_ALONE]]);
+
+		// A wait's looks move its caller's cursor, and only its socket, opened between them, is ours.
+		expect(
+			await madeFor(() =>
+				core.wait(
+					caller,
+					{ board: "alpha", everything: true, after: 1 },
+					{ budgetMs: 300, keepAliveMs: 100, progress: async () => {} },
+				),
+			),
+		).toEqual([
+			["Board", undefined],
+			["Board", OURS_ALONE],
+			["Board", undefined],
+		]);
+
+		expect(await madeFor(() => core.boards(caller))).toEqual([["Directory", OURS_ALONE]]);
+
+		// The boards the directory knows, then each board, then the directory.
+		expect(await madeFor(() => core.erase(space))).toEqual([
+			["Directory", OURS_ALONE],
+			["Board", OURS_ALONE],
+			["Directory", OURS_ALONE],
+		]);
 	});
 });

@@ -60,6 +60,7 @@ import type {
 } from "../rpc/types.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
+import { SpaceUnreachable } from "./space/services.ts";
 import {
 	describeChange,
 	describeClose,
@@ -73,7 +74,7 @@ import {
 	WAITING_FOR_THE_PERSON,
 } from "./replies.ts";
 import type { Tool } from "./replies.ts";
-import { Spaces } from "./spaces.ts";
+import { Spaces, SpaceUnavailable } from "./spaces.ts";
 
 /**
  * A task follows the reply to one of the agent's turns on an ask: `<askId>:<turn>`, where the turn
@@ -253,8 +254,25 @@ const noteLeft = (askId: string, left: CallerLeft) =>
  */
 const callKeyOf = (caller: Caller, call: string) => sha256(JSON.stringify([caller.actor.id, call]));
 
-/** How many times a wait reconnects in a row, its socket dropping each time, before it gives up. */
-const RECONNECTS = 8;
+/**
+ * How long a wait goes on opening its socket again, in ms, while it keeps dropping or can't be opened:
+ * its pauses in a row, added up. An agent whose wait ends may never hear the reply, so it outlasts a
+ * store that is away for a minute and a half, and not one that is broken.
+ */
+const AWAY_MS = 120_000;
+
+/**
+ * The longest pause between two of those tries, in ms, before its jitter makes it up to half as long
+ * again. The caller is told before each that the call is alive, and a client gives up after 60 s of
+ * silence.
+ */
+const PAUSE_AT_MOST_MS = 5000;
+
+/** Notes that a wait's store didn't come back while the wait went on, which its call is then told. */
+const noteAway = (askId: string, cause: unknown) =>
+	Effect.logWarning("A wait's store didn't come back", new SpaceUnreachable({ cause })).pipe(
+		Effect.annotateLogs({ event: EVENTS.storeUnreachable, "loopback.ask.id": askId }),
+	);
 
 /** When a wait given now answers that there is no reply yet: its budget from this moment. */
 const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
@@ -263,7 +281,11 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * Waits until the person replies to the ask, and takes the reply. The wait is a socket to the space,
  * which can sleep meanwhile: it wakes the socket when a reply lands. Every lap the wait pings the
  * socket and tells the caller it is alive. A socket dropped under the wait, by a restart or by the
- * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping.
+ * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping, and
+ * so is one whose space went away as the reply was taken. Before each try the caller is told that the
+ * call is alive, so one that has gone, or a budget that has run out, ends it there too. A space that
+ * hasn't come back after two minutes (`AWAY_MS`) ends the wait as its budget does, noted in one warning:
+ * the ask is kept, and the agent's next call rejoins it.
  * When a reply lands, the caller is asked once more whether it is still there before the reply is
  * marked delivered, and a caller that has gone, at that or at any lap, stops the wait and leaves the
  * reply for the retry, noted in one INFO line. A call still waiting once its budget, from when the
@@ -312,7 +334,11 @@ const replyTo = Effect.fnUntraced(
 
 		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
 		let step = 0;
+		// Since the socket was last alive for a lap: how often it dropped, how long the wait has paused
+		// for that, and what it dropped of last.
 		let drops = 0;
+		let away = 0;
+		let dropped: unknown;
 
 		/**
 		 * Tells the caller the call is alive, which fails `CallerLeft` once it has gone: as a lap, or
@@ -352,12 +378,13 @@ const replyTo = Effect.fnUntraced(
 						if (Option.isNone(said)) {
 							// A lap with the socket alive: the drops before it are behind us.
 							drops = 0;
+							away = 0;
 							yield* waiter.ping;
 							continue;
 						}
 
 						if (said.value === "closed") {
-							return null;
+							return yield* new SpaceUnavailable({ cause: "The wait's socket closed." });
 						}
 
 						if (said.value === "left") {
@@ -401,19 +428,42 @@ const replyTo = Effect.fnUntraced(
 						}
 					}
 				}),
-			).pipe(Effect.catchTag("SpaceUnavailable", () => Effect.succeed(null)));
+			).pipe(
+				// A space that went away as the reply was taken: its calls are safe to run twice, and the
+				// socket, opened again, says at once that a reply is there.
+				Effect.catchDefect((defect) =>
+					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+					defect instanceof SpaceUnreachable
+						? new SpaceUnavailable({ cause: defect.cause })
+						: Effect.die(defect),
+				),
+				Effect.catchTag("SpaceUnavailable", ({ cause }) => {
+					dropped = cause;
+
+					return Effect.succeed(null);
+				}),
+			);
 
 			if (taken !== null) {
 				return taken;
 			}
 
-			drops += 1;
+			if (away >= AWAY_MS) {
+				yield* noteAway(askId, dropped);
 
-			if (drops > RECONNECTS) {
-				return yield* Effect.die(new Error(`The wait on ask ${askId} kept dropping.`));
+				return notYet(tell, ask);
 			}
 
-			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5000) * (0.5 + Math.random()));
+			const pause = Math.min(100 * 2 ** drops, PAUSE_AT_MOST_MS) * (0.5 + Math.random());
+			drops += 1;
+			away += pause;
+			yield* Effect.sleep(Math.max(0, Math.min(pause, until - Date.now())));
+
+			if (until - Date.now() <= 0) {
+				return notYet(tell, ask);
+			}
+
+			yield* stillThere(false);
 		}
 	},
 	(effect, _caller, ask, _turn, tell) =>

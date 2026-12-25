@@ -400,6 +400,11 @@ answer it finished handling, or the claim's. **The agent's own call carries the 
   reaches the agent's name. This is the path Loopback's asks use to reach agents.
 - **A client that doesn't** has its call held for as long as the deployment's budget allows, and never
   more than 50 s from the call's arrival, then is told to call again.
+  - Where its board goes away meanwhile, the call opens its socket again until its time runs out, after
+    pauses from 100 ms, doubling, to 5 s, each with jitter, telling the client before each try. Each try is
+    ours alone, as the platform's own would hold it for up to 10 s in silence (`holdWait`).
+  - A board still away by then is asked no more: the call answers that nothing has come. What did stays owed,
+    and the agent's next call looks for it at once.
 - **A wait may hold an agent's turn until something arrives, whatever its client.** So an agent posts
   first and waits last, with one exception: an agent whose wait ran as a task waits again as soon as it
   is answered, before it acts on what it was shown.
@@ -624,19 +629,20 @@ this section says which is Messages'.
   telling it of itself (`callBoard` and `callDirectory` in `src/core/stores.ts`). A call to a board
   also names the revision its caller reads (`BoardEnvelope.reads`), which the board answers at: 1
   where the caller named none. A store on older code refuses the call `Outdated`, running nothing,
-  then restarts onto the new code
-  (`RESTART_REASON`); one on newer code carries on. A socket's upgrade, a wait's or a live socket's,
-  names the same in its headers, and a board on older code refuses it with a 503 while it restarts.
-  The caller makes a call or an upgrade refused so again, with the server's backoff
-  (`OUTDATED_RETRY`: six tries more, from 50 ms, doubling, with jitter). A call the store never
-  answered, as one a deploy's reset met, is made again on a fresh stub where its operation is safe
-  to run twice (a board's `follow`, `head`, `waitResult`, `removePerson` and `keepWords`, and all of a
-  directory's), at most five times more, from 100 ms, doubling, with jitter, and never where the
-  object is overloaded. A call still unanswered once its tries are spent, whatever the platform
+  then restarts onto the new code (`RESTART_REASON`); one on newer code carries on. A socket's
+  upgrade, a wait's or a live socket's, names the same in its headers, and a board on older code
+  refuses it with a 503 while it restarts. The caller makes a call or an upgrade refused so again,
+  with the server's backoff (`OUTDATED_RETRY`: six tries more, from 50 ms, doubling, with jitter). A
+  call the store never answered, as one a deploy's reset met, is made again on a fresh stub where
+  its operation is safe to run twice (a board's `follow`, `head`, `waitResult`, `removePerson` and
+  `keepWords`, and all of a directory's), at most six times more, from 100 ms, doubling, with
+  jitter, and never where the object is overloaded. The stub for such a call is made with the
+  platform's own tries off, which would multiply with ours; any other call is left to them, as they
+  never run one twice. A call still unanswered once its tries are spent, whatever the platform
   rejected it with, is answered `StoreUnreachable`, a code of the server's treaty
-  (`@loopbacktools/server/log`), logged as a warning, from the core's own call to a store or from a board's call to its directory,
-  which crosses the board's answer as itself (`StoreUnanswered`). All of it is the server's stores'
-  own rule, imported, not copied (`@loopbacktools/server/restart`:
+  (`@loopbacktools/server/log`), logged as a warning, from the core's own call to a store or from a
+  board's call to its directory, which crosses the board's answer as itself (`StoreUnanswered`). All
+  of it is the server's stores' own rule, imported, not copied (`@loopbacktools/server/restart`:
   `buildOf`, `restarter`, `Outdated`, `OUTDATED_RETRY`, `isRestart`, `storeCalls`). A call writing a
   later revision than the store reads is refused the same way, so a mismatch is caught where no
   version metadata is bound.

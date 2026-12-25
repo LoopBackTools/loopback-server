@@ -185,12 +185,39 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 /**
  * A store restarts itself once newer code calls it, and a deploy resets one that is still awake on the
  * old code minutes later; either way its new instance is up within moments, and a retry on a fresh stub
- * reaches it: five more tries, from 100 ms, doubling, with jitter.
+ * reaches it: six more tries, from 100 ms, doubling, with jitter. That is about six seconds in all, as
+ * long as the platform's own tries take at a call we leave to it, so a read waits for a store no less
+ * than a reply does.
  */
-const RETRY = {
-	schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
-	times: 5,
-};
+const RETRY = Schedule.exponential("100 millis").pipe(Schedule.jittered);
+
+/** How many more tries that is. */
+const TIMES = 6;
+
+/** And for a call that does harm when it runs late (`SafeTwice`): about three seconds in all. */
+const TIMES_BRIEFLY = 5;
+
+/**
+ * Whether a call may run twice, and so be tried again by us: `"briefly"` where a second run does no
+ * harm at once but may later, so it gives up sooner.
+ */
+export type SafeTwice = boolean | "briefly";
+
+/**
+ * What the stub for one try at a call is made with: how often the platform itself may send the call
+ * again when it can't tell that it reached the store, and until when, in ms from its start. It never
+ * runs a call twice. Without it, that is up to 4 times within 10 seconds.
+ */
+export interface StubOptions extends DurableObjectNamespaceGetDurableObjectOptions {
+	readonly retry: { readonly maxRetries: number; readonly timeoutMs?: number };
+}
+
+/**
+ * For a call we try again ourselves, the platform tries none: each of our tries would otherwise be up
+ * to five of its own, 30 in half a minute and more where a store can't be reached at all. `storeCalls`
+ * hands it to every such call; one tried again some other way, as an agent's wait is, takes it itself.
+ */
+export const OURS_ALONE: StubOptions = { retry: { maxRetries: 0 } };
 
 /**
  * How code calls one kind of store, the inbox's spaces or Messages' boards and directories: `reason`
@@ -200,17 +227,22 @@ const RETRY = {
  * `StoreUnanswered`. Every call to every store is made by these two, so each retries the same
  * refusals, within the same bound.
  *
- * - `reach` sends one call. `send` must reach the store on a fresh stub each time it runs, since a
- *   stub is no use once its object has reset. A call the object never answered is the defect, unless
- *   `safeTwice` says running it again is safe: then it is tried again while the refusal is one to try
- *   again, at most five times more, and is the defect once the tries are spent. A refusal is one to try
- *   again when the platform says so (`platformRetryable`), or the call met the store's own restart,
- *   which rejects it with `reason` as its message and Cloudflare does not mark retryable; never when
- *   the object is overloaded. Only a call that is safe to run twice is tried again, even after a reset:
- *   a reset can land after the store ran the call and before its answer left, so a reply, say, may
- *   already be recorded, and running it again could apply it twice. A reset the call itself causes,
- *   such as a read that overflows the cache, comes back with every try, so none is tried again more
- *   than five times.
+ * - `reach` sends one call. `send` must reach the store on a fresh stub each time it runs, since
+ *   a stub is no use once its object has reset, and must make that stub with the options it is
+ *   handed, which say who tries the call again: we do, or the platform, and never both. A call
+ *   the object never answered is the defect, unless `safeTwice` says running it again is safe:
+ *   then it is tried again while the refusal is one to try again, at most six times more, and is
+ *   the defect once the tries are spent. A refusal is one to try again when the platform says so
+ *   (`platformRetryable`), or the call met the store's own restart, which rejects it with
+ *   `reason` as its message and Cloudflare does not mark retryable; never when the object is
+ *   overloaded. Only a call that is safe to run twice is tried again, even after a reset: a reset
+ *   can land after the store ran the call and before its answer left, so a reply, say, may
+ *   already be recorded, and running it again could apply it twice. A reset the call itself
+ *   causes, such as a read that overflows the cache, comes back with every try, so none is tried
+ *   again more than six times. A call that isn't safe to run twice is left to the platform's own
+ *   tries, which send it again only where it can't have run. They can't stand in for ours: a call
+ *   whose connection broke while the store was at work on it, and one that never arrived, are
+ *   rejected alike, `retryable` and nothing else.
  * - `answer` sends one call, as `reach` does, and reads what the store answered with `decode`: what
  *   it answered, the failure it refused the call with, or what it died of. A call the store refused
  *   as `Outdated`, from newer code than its own, ran nothing, so it is made again, whatever it is,
@@ -222,17 +254,31 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 	const retryable = ({ cause }: Refused) =>
 		platformRetryable(cause) || (marksOf(cause)?.overloaded !== true && isRestart(cause, reason));
 
-	const reach = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
-		const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
+	const reach = <A>(
+		send: (options: StubOptions | undefined) => Promise<A>,
+		safeTwice: SafeTwice,
+	): Effect.Effect<A> => {
+		const ours = safeTwice !== false;
 
-		return (safeTwice ? Effect.retry(once, { ...RETRY, while: retryable }) : once).pipe(
+		const once = Effect.tryPromise({
+			try: () => send(ours ? OURS_ALONE : undefined),
+			catch: (cause) => new Refused({ cause }),
+		});
+
+		const again = {
+			schedule: RETRY,
+			times: safeTwice === "briefly" ? TIMES_BRIEFLY : TIMES,
+			while: retryable,
+		};
+
+		return (ours ? Effect.retry(once, again) : once).pipe(
 			Effect.catchTag("Refused", ({ cause }) => Effect.die(unanswered(cause))),
 		);
 	};
 
 	const answer = <J, A, E>(
-		send: () => Promise<J>,
-		safeTwice: boolean,
+		send: (options: StubOptions | undefined) => Promise<J>,
+		safeTwice: SafeTwice,
 		decode: (answered: J) => Exit.Exit<A, E | Outdated>,
 	) =>
 		reach(send, safeTwice).pipe(
