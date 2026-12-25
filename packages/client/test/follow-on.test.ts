@@ -1,7 +1,7 @@
 import { SOCKET_LASTS_HEADER } from "@loopbacktools/contract";
 import type { Peer } from "@loopbacktools/contract/room";
 import type { Ask } from "@loopbacktools/contract/schema";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Fiber, Predicate, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { make } from "../src/index.ts";
 import type { FeedEvent, InboxState, RoomConnection } from "../src/index.ts";
@@ -44,9 +44,12 @@ const snapshot = (...ids: ReadonlyArray<string>) => ({
 
 /**
  * What a ticket's answer is: how many seconds its socket lasts, as a number or as its header writes
- * them, none for no end, or a refusal.
+ * them, none for no end, or a refusal; or one that never comes.
  */
-type Issued = number | string | undefined | Response;
+type Issued = number | string | undefined | Response | Promise<Response>;
+
+/** An answer that never comes, as over a connection that died. */
+const unanswered = new Promise<Response>(() => {});
 
 /**
  * A server whose nth ticket, for each path that issues them, is the nth of `issued`, and the last of
@@ -63,6 +66,10 @@ const serverOf = (issued: ReadonlyArray<Issued>) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- a refusal is given as the response it is
 		if (given instanceof Response) {
 			return given.clone();
+		}
+
+		if (Predicate.isPromise(given)) {
+			return given;
 		}
 
 		return Response.json(
@@ -518,5 +525,211 @@ describe("a socket that never says it closed", () => {
 		await pass(2 * SECOND_MS);
 		admitted(socketNow("room", 3), "c2");
 		expect(states).toEqual(["open", "connecting", "open"]);
+	});
+});
+
+/** A feed on its first socket, which hears nothing more once it has begun. */
+const silentFeed = async (issued: ReadonlyArray<Issued>) => {
+	const server = serverOf(issued);
+	const heard = following(server);
+	await pass(0);
+	const first = socketNow("own", 1);
+	first.receive(snapshot());
+	first.answers = false;
+
+	return { server, heard, first };
+};
+
+/**
+ * A socket whose connection died on the way, long before its end: nothing it is sent arrives, and it
+ * says nothing of it. The client pings each every 25 seconds, and the platform answers a ping without
+ * waking the store. So one that let two in a row go unanswered is given up when the next is due, 75
+ * seconds after the last it was heard where it was heard just after a ping. The time is the test's own.
+ */
+describe("a socket that stops answering", () => {
+	const SECOND_MS = 1000;
+	/** From the last a socket was heard until it is given up. */
+	const UNTIL_SILENT = 75 * SECOND_MS;
+	/** From then until the page is told, where no other socket begins. */
+	const UNTIL_TOLD = 10 * SECOND_MS;
+	const refusal = Response.json({ code: "core.starting", message: "Wait." }, { status: 503 });
+
+	beforeEach(() => {
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it.each([
+		["names no end", [undefined]],
+		// Asked for with the same credential 75 seconds on, so it ends as the first one does.
+		["ends no later than it", [300, 225, undefined]],
+	])(
+		"gives way to another that %s, from which a feed hears everything as it stands, and never says it was cut off",
+		async (_, issued) => {
+			const { server, heard, first } = await silentFeed(issued);
+			await pass(UNTIL_SILENT - SECOND_MS);
+			expect(server.asked("own")).toBe(1);
+
+			await pass(SECOND_MS);
+			expect(server.asked("own")).toBe(2);
+			expect(first.closed).toBe(false);
+			const second = socketNow("own", 2);
+			second.receive(snapshot("a"));
+			second.receive(opened("b"));
+			await pass(0);
+			expect(heard).toEqual(["snapshot", "snapshot", "ask.opened b"]);
+			expect(first.closed).toBe(true);
+
+			await pass(60 * SECOND_MS);
+			expect(server.asked("own")).toBe(2);
+			expect(second.closed).toBe(false);
+		},
+	);
+
+	it("is given up as well when it is heard for a while first", async () => {
+		const { server, first } = await silentFeed([undefined]);
+		first.answers = true;
+		await pass(10 * 60 * SECOND_MS);
+		first.answers = false;
+		await pass(UNTIL_SILENT - SECOND_MS);
+		expect(server.asked("own")).toBe(1);
+		await pass(SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+	});
+
+	it.each([
+		["an answer to a ping", (socket: FakeSocket) => socket.pong()],
+		[
+			"a change, though its pings go unanswered",
+			(socket: FakeSocket) => socket.receive(opened("a")),
+		],
+	])("is kept for as long as every 49 seconds bring %s", async (_, says) => {
+		const { server, first } = await silentFeed([undefined]);
+
+		for (let round = 0; round < 25; round += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each round begins once the one before it has passed
+			await pass(49 * SECOND_MS);
+			says(first);
+		}
+
+		expect(server.asked("own")).toBe(1);
+		expect(first.closed).toBe(false);
+	});
+
+	it("isn't given up for the hours a computer slept", async () => {
+		const { server, first } = await silentFeed([undefined]);
+		await pass(30 * SECOND_MS);
+		// Asleep, no timer runs, and the clock goes on.
+		vi.setSystemTime(Date.now() + 8 * 60 * 60 * SECOND_MS);
+		await pass(20 * SECOND_MS);
+		first.pong();
+		await pass(UNTIL_SILENT - SECOND_MS);
+		expect(server.asked("own")).toBe(1);
+		expect(first.closed).toBe(false);
+	});
+
+	it.each([
+		["is refused", refusal, 0],
+		["is opened and never begun", undefined, UNTIL_TOLD],
+		["is never given its ticket", unanswered, UNTIL_TOLD],
+	])(
+		"has a feed say it was cut off, and connect again, when the other %s",
+		async (_, next, told) => {
+			const { server, heard } = await silentFeed([undefined, next, undefined]);
+			await pass(UNTIL_SILENT - 1);
+			expect(server.asked("own")).toBe(1);
+			await pass(told);
+			expect(heard).toEqual(["snapshot"]);
+
+			await pass(1);
+			expect(heard).toEqual(["snapshot", "disconnected"]);
+
+			// The backoff's first wait is half a second, and its jitter at most a fifth more.
+			await pass(SECOND_MS);
+			socketNow("own", 3).receive(snapshot("a"));
+			await pass(0);
+			expect(heard).toEqual(["snapshot", "disconnected", "snapshot"]);
+		},
+	);
+
+	it("has a feed ask for a ticket again when none has come for half a minute", async () => {
+		const server = serverOf([unanswered, unanswered, undefined]);
+		const heard = following(server);
+		await pass(30 * SECOND_MS - 1);
+		expect(server.asked("own")).toBe(1);
+		// The backoff's first wait is half a second, its second a whole one, and the jitter a fifth.
+		await pass(SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+		await pass(29 * SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+		await pass(3 * SECOND_MS);
+		socketNow("own", 3).receive(snapshot("a"));
+		await pass(0);
+		expect(heard).toEqual(["snapshot"]);
+	});
+
+	it("has a feed's first frame, which may be long on a slow line, for as long as ten pings", async () => {
+		const server = serverOf([undefined]);
+		const heard = following(server);
+		await pass(0);
+		const first = socketNow("own", 1);
+		// What answers a ping comes behind the frame, and the frame is heard once the whole of it is here.
+		first.answers = false;
+		await pass(274 * SECOND_MS);
+		expect(server.asked("own")).toBe(1);
+		first.receive(snapshot("a"));
+		await pass(UNTIL_SILENT - 25 * SECOND_MS);
+		expect(heard).toEqual(["snapshot"]);
+		expect(server.asked("own")).toBe(1);
+		await pass(25 * SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+	});
+
+	it("is given up when its first frame hasn't come by then", async () => {
+		const server = serverOf([undefined]);
+		following(server);
+		await pass(0);
+		socketNow("own", 1).answers = false;
+		await pass(274 * SECOND_MS);
+		expect(server.asked("own")).toBe(1);
+		await pass(SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+	});
+
+	it("is given up as well when it never opens", async () => {
+		const server = serverOf([undefined]);
+		following(server);
+		await pass(0);
+		const first = socketNow("own", 1);
+		first.readyState = 0;
+		await pass(UNTIL_SILENT - SECOND_MS);
+		expect(server.asked("own")).toBe(1);
+		expect(first.sent).toEqual([]);
+		await pass(SECOND_MS);
+		expect(server.asked("own")).toBe(2);
+	});
+
+	it("has a room go on over another, open all the while", async () => {
+		const { client, asked } = serverOf([undefined]);
+		const room = client.room({ id: "thread-1", owner: "ada" }, { revs: () => [] });
+		const states: Array<string> = [];
+		room.onState(({ status }) => states.push(status));
+		running.push(() => room.close());
+		await pass(0);
+		const first = socketNow("room", 1);
+		admitted(first, "c1");
+		first.answers = false;
+		await pass(UNTIL_SILENT);
+		expect(asked("room")).toBe(2);
+		admitted(socketNow("room", 2), "c2");
+		await pass(0);
+		expect(room.client()).toBe("c2");
+		expect(first.closed).toBe(true);
+		expect(new Set(states)).toEqual(new Set(["open"]));
 	});
 });

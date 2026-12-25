@@ -305,6 +305,15 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   A socket that hasn't said it closed ten seconds after its end (`LOST_AFTER_MS`) is taken for lost, as
   its connection may have died on the way: the client closes it, and goes on as after any other code,
   from the next one's first frame, or by connecting again.
+  One that goes silent long before its end is given up too. The client pings each socket every 25
+  seconds, and the platform answers without waking the store (`setWebSocketAutoResponse`). After two
+  pings in a row with neither an answer nor a frame (`UNANSWERED_AT_MOST`) the client opens another, as
+  it does ahead of an end, and goes on from that one's first frame. Whoever follows it hears of a drop
+  only where no other begins within ten seconds (`REPLACED_WITHIN_MS`). A first frame is heard only once
+  all of it is here, with the answers waiting behind it, so ten pings may pass before it comes
+  (`UNANSWERED_BEFORE_FIRST`): a page's megabytes over a slow line are no silence. A socket that never opens
+  counts as silent the same way, and a ticket that hasn't come within 30 seconds (`TICKET_WITHIN_MS`) is
+  asked for again, as a request over a connection that died may never be answered.
   Messages' clients open no second connection, as each asks again from its cursor and is sent what
   it missed, while a feed has no cursor and begins with a whole snapshot, which lets go of every
   loaded page: so the two differ on purpose.

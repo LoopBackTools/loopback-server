@@ -187,6 +187,27 @@ export interface LoopbackConfig {
 const PING_MS = 25_000;
 
 /**
+ * How many pings in a row may go without an answer before a socket has gone silent. The platform
+ * answers each at once, so two is most of a minute on a line that brings nothing. They are counted
+ * and not timed: a browser slows a hidden page's timers to one a minute, and a computer that slept
+ * wakes to a clock hours on. One that hasn't opened by then can't be sent any, and counts the same.
+ */
+const UNANSWERED_AT_MOST = 2;
+
+/**
+ * How many may go without an answer while a socket's first frame is on its way. A feed's holds its
+ * whole page, megabytes of it at most, is heard only once all of it is here, and keeps the answers
+ * waiting behind it: on a slow line that is no silence.
+ */
+const UNANSWERED_BEFORE_FIRST = 10;
+
+/**
+ * How long a ticket may take to come, its credential included, before it is asked for again: a
+ * request over a connection that died may never be answered, and never fails either.
+ */
+const TICKET_WITHIN_MS = 30_000;
+
+/**
  * How long a ticket's socket lasts, in ms, from what its answer's `SOCKET_LASTS_HEADER` says: none
  * for one that names no end, or not as a number of whole seconds.
  */
@@ -639,16 +660,21 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	/**
 	 * A one-time ticket, read from `ticketPath`, and when the socket it opens ends, by this client's
-	 * clock: counted from before it was asked for, so never later than the server ends it.
+	 * clock: counted from before it was asked for, so never later than the server ends it. One that
+	 * doesn't come in time (`TICKET_WITHIN_MS`) is given up, as a socket that never opened.
 	 */
-	const ticketFrom = Effect.fnUntraced(function* (ticketPath: string) {
-		const asked = yield* Clock.currentTimeMillis;
-		const response = yield* request(ticketPath, { method: "POST" });
-		const { ticket } = yield* decoded(EventTicket)(response);
-		const lasts = lastsOf(response.headers.get(SOCKET_LASTS_HEADER));
+	const ticketFrom = Effect.fnUntraced(
+		function* (ticketPath: string) {
+			const asked = yield* Clock.currentTimeMillis;
+			const response = yield* request(ticketPath, { method: "POST" });
+			const { ticket } = yield* decoded(EventTicket)(response);
+			const lasts = lastsOf(response.headers.get(SOCKET_LASTS_HEADER));
 
-		return { ticket, endsAt: lasts === undefined ? undefined : asked + lasts };
-	}, Effect.scoped);
+			return { ticket, endsAt: lasts === undefined ? undefined : asked + lasts };
+		},
+		Effect.scoped,
+		Effect.timeoutOrElse({ duration: TICKET_WITHIN_MS, orElse: () => new SocketClosed() }),
+	);
 
 	// Its headers are heard as every response's are, and what it answers as a version frame's build.
 	const recheck = read(ServerVersion)("/version").pipe(
@@ -657,10 +683,10 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	/**
 	 * A socket onto the event socket's route, a feed's or a room's, opened with the one-time ticket
-	 * read from `ticketPath`, which it closes with its scope: the socket, when it ends, and the close
-	 * code it closes with once it does, 1006 for an error as a browser reports one; or the `ApiError`
-	 * its ticket was refused with. `receive` is given each text frame it is sent but the answer to
-	 * its keep-alive ping.
+	 * read from `ticketPath`, which it closes with its scope: the socket, when it ends, the close code
+	 * it closes with once it does, 1006 for an error as a browser reports one, and when it has gone
+	 * silent; or the `ApiError` its ticket was refused with. `receive` is given each text frame it is
+	 * sent but the answer to its keep-alive ping.
 	 */
 	const ticketedSocket = Effect.fnUntraced(function* (
 		ticketPath: string,
@@ -673,6 +699,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 		const url = `${base.replace(/^http/, "ws")}${EDGE_ROUTES.events}`;
 		const closed = yield* Deferred.make<number>();
+		const silent = yield* Deferred.make<void>();
 
 		const socket = yield* Effect.acquireRelease(
 			Effect.try({
@@ -682,8 +709,13 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			(open) => Effect.sync(() => open.close()),
 		);
 
+		let unanswered = 0;
+		let begun = false;
 		socket.addEventListener("message", (message) => {
+			unanswered = 0;
+
 			if (Predicate.isString(message.data) && message.data !== "pong") {
+				begun = true;
 				receive(message.data, socket);
 			}
 		});
@@ -695,13 +727,29 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		);
 
 		const ping = setInterval(() => {
-			if (socket.readyState === Socket.OPEN) {
+			const isOpen = socket.readyState === Socket.OPEN;
+
+			if (unanswered >= (isOpen && !begun ? UNANSWERED_BEFORE_FIRST : UNANSWERED_AT_MOST)) {
+				Deferred.doneUnsafe(silent, Exit.void);
+
+				return;
+			}
+
+			unanswered += 1;
+
+			if (isOpen) {
 				socket.send("ping");
 			}
 		}, PING_MS);
 
 		yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
-		const open: OpenSocket = { socket, endsAt, closed: Deferred.await(closed) };
+
+		const open: OpenSocket = {
+			socket,
+			endsAt,
+			closed: Deferred.await(closed),
+			silent: Deferred.await(silent),
+		};
 
 		return open;
 	});

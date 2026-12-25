@@ -2,11 +2,13 @@
 
 ## [Unreleased]
 
-- **An inbox or a room whose connection died no longer stands still past that connection's end.**
-  `@loopbacktools/client` waited for the old socket to say that it had closed before it went on from the next one,
-  and a connection that died on the way never says so. A socket that hasn't closed ten seconds after its end is now
-  taken for lost and closed: the next one takes over, from a whole snapshot, or the client connects again. A
-  deployment has nothing to set.
+- **An inbox or a room whose connection died goes on by itself.** A connection that dies on the way says nothing
+  of it, and `@loopbacktools/client` went on showing what it had last heard as live. It pings each socket every 25
+  seconds, and now minds the answer: after two pings in a row without one it opens another socket and goes on from
+  a whole snapshot, about a minute after the connection died, or about three on a page in the background, where
+  browsers slow the pings. `InboxState.status` reads `reconnecting` only where no other socket begins within ten
+  seconds. A socket that hasn't closed ten seconds after its end is taken for lost as well, and a ticket that
+  hasn't come within 30 seconds is asked for again. A deployment has nothing to set.
 
 ## [0.14.2] - 2026-12-25
 

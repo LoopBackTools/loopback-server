@@ -12,6 +12,8 @@ export class FakeSocket extends EventTarget {
 	readyState: WebSocket["readyState"] = FakeSocket.OPEN;
 	readonly sent: Array<string> = [];
 	closed = false;
+	/** Whether it answers a keep-alive ping, as the platform does for a store. One that died doesn't. */
+	answers = true;
 
 	constructor(url: string, protocols: Array<string>) {
 		super();
@@ -22,6 +24,17 @@ export class FakeSocket extends EventTarget {
 
 	send(data: string) {
 		this.sent.push(data);
+
+		if (data === "ping" && this.answers) {
+			queueMicrotask(() => {
+				this.pong();
+			});
+		}
+	}
+
+	/** The answer to a keep-alive ping. */
+	pong() {
+		this.dispatchEvent(new MessageEvent("message", { data: "pong" }));
 	}
 
 	close() {
