@@ -41,7 +41,7 @@ const timed = async (doing: Promise<unknown>) => {
 };
 
 /** Calls `ask` again as soon as it answers, `at` times side by side, until let go. */
-const busyWith = (ask: () => Promise<unknown>, at: number) => {
+const busyWith = (ask: () => Promise<void>, at: number) => {
 	const state = { on: true, answered: 0 };
 
 	const going = Array.from({ length: at }, async () => {
@@ -82,7 +82,10 @@ describe("a board erased while calls are under way in it", () => {
 			await run(postVia(ada, { as, text: "One" }));
 			const stub = stubOf(board);
 
-			const busy = busyWith(() => stub.call("read", {}, board), 4);
+			const busy = busyWith(async () => {
+				await stub.call("read", {}, board);
+			}, 4);
+
 			const { how, ms } = await timed(stub.erase());
 			await busy.end();
 
@@ -125,7 +128,11 @@ describe("a directory erased while calls are under way in it", () => {
 			const stub = directoryOf(freshSpace());
 			const calling = { revision: REVISION };
 			await stub.call("opened", { board: "one", at: 1 }, calling);
-			const busy = busyWith(() => stub.call("known", undefined, calling), 20);
+
+			const busy = busyWith(async () => {
+				await stub.call("known", undefined, calling);
+			}, 20);
+
 			const { how, ms } = await timed(stub.erase());
 			await busy.end();
 
