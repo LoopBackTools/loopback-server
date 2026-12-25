@@ -826,7 +826,7 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	#stores() {
 		// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory,
 		// which the runtime binds in `exports`, each undefined until it is bound.
-		const classes = this.ctx.exports as StoreClasses;
+		const classes = this.ctx.exports as StoreClasses<Board>;
 
 		return Stores.of({ ...storesOf(classes, this.env), build: buildOf(this.env) });
 	}

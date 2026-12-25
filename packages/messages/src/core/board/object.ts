@@ -183,8 +183,7 @@ const listingOf = (
 
 	// SAFETY: a Worker serving Messages' core exports its stores' classes as Board and Directory, which
 	// the runtime binds in `exports`, each undefined until it is bound.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the exports are typed by the Worker that serves the board, which is the deployment's own
-	const directory = () => storesOf(ctx.exports as StoreClasses, env).directory(here.space);
+	const directory = () => storesOf(ctx.exports as StoreClasses<Board>, env).directory(here.space);
 
 	return Listing.of({
 		reachedWith: (person) =>

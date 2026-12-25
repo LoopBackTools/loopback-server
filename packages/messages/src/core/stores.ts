@@ -2,7 +2,6 @@ import { storeCalls } from "@loopbacktools/server/restart";
 import type { Calling } from "@loopbacktools/server/restart";
 import { locationOf, storeStub } from "@loopbacktools/server/runtime";
 import { Effect, Schema } from "effect";
-import type { Board } from "./board/object.ts";
 import { boardName, decodeExit, RESTART_REASON, StoreUnanswered } from "./rpc.ts";
 import type { BoardEnvelope, BoardOperation, StoreStub } from "./rpc.ts";
 import { DIRECTORY_ANSWERS } from "./directory.ts";
@@ -24,9 +23,10 @@ import type { Directory, DirectoryArguments, DirectoryOperation } from "./direct
 /**
  * The Worker's own `Board` and `Directory` classes, as the runtime binds every Durable Object class
  * a Worker exports: no binding names them, so a core deployed under any name reaches its own. Read
- * at every call: on a Worker created seconds ago they can be undefined at first.
+ * at every call: on a Worker created seconds ago they can be undefined at first. `Board` is that class,
+ * which whoever reaches them names, as a board reaches its directory from here too.
  */
-export interface StoreClasses {
+export interface StoreClasses<Board extends Rpc.DurableObjectBranded> {
 	readonly Board?: DurableObjectNamespace<Board>;
 	readonly Directory?: DurableObjectNamespace<Directory>;
 }
@@ -51,8 +51,11 @@ const bound = <A>(namespace: A | undefined): A => {
  * is made at the location the deployment's `env` names (`locationOf`), as the inbox's stores are, by the
  * server's own `storeStub`, and nothing else in Messages reaches a store (test/arch/architecture.test.ts).
  */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env as the platform hands it, passed on for its location alone (`locationOf`), as the published board takes it
-export const storesOf = (classes: StoreClasses, env: unknown) => ({
+export const storesOf = <Board extends Rpc.DurableObjectBranded>(
+	classes: StoreClasses<Board>,
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env as the platform hands it, passed on for its location alone (`locationOf`), as the published board takes it
+	env: unknown,
+) => ({
 	board: (space: string, board: string): DurableObjectStub<Board> =>
 		storeStub(bound(classes.Board), boardName(space, board), locationOf(env)),
 	directory: (space: string): DurableObjectStub<Directory> =>
