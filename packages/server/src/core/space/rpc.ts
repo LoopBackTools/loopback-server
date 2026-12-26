@@ -261,8 +261,7 @@ export const openSpace = spaces.open;
 
 /**
  * A typed client builder for one kind of store, over its operations table: `idempotent` names the
- * operations that are safe to run twice, and `briefly` those of them that aren't once some time has
- * gone by. Each client is for one store, reached through `stub`, made with the options each call is
+ * operations that are safe to run twice. Each client is for one store, reached through `stub`, made with the options each call is
  * sent with, and every call carries `envelope`. Each call is decoded back into the operation's own
  * success value or tagged error. A call the object never answered is tried again on a fresh stub
  * when the operation is safe to run twice and the refusal is retryable: marked so by Cloudflare, as
@@ -275,11 +274,7 @@ export const openSpace = spaces.open;
  * it is.
  */
 export const storeClient =
-	<Ops extends Table, Refusal = never>(
-		operations: Ops,
-		idempotent: ReadonlySet<keyof Ops>,
-		briefly: ReadonlySet<keyof Ops> = new Set(),
-	) =>
+	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
 	(stub: (options?: StubOptions) => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
 		// SAFETY: the client holds one entry for each operation of the table, by its name, which calls
 		// that operation in the store and answers as it does, failing as well with the store's Refusal.
@@ -297,7 +292,7 @@ export const storeClient =
 					(...args: Array<unknown>) =>
 						spaces.answer(
 							(options) => stub(options).call(method, args, envelope),
-							idempotent.has(method) && (briefly.has(method) ? "briefly" : true),
+							idempotent.has(method),
 							decodeExit,
 						),
 				];
@@ -355,13 +350,6 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 ]);
 
 /**
- * Of those, what a second run may do harm by once some time has gone by. A turn's end (`terminal`)
- * closes every prompt its session has open, whichever turn asked: where the first run went through and
- * its answer was lost, a second one, seconds later, may close what the next turn has just asked.
- */
-const PERSON_BRIEFLY = new Set<keyof typeof personOperations>(["terminal"]);
-
-/**
  * The client for a person's store, reached by its name. Every call may fail as `SpaceErasing`
  * besides: a person's store that must learn whose it is (`Person.admit`) while its workspace is
  * erased, or its person removed, can't join the registry, and refuses the call.
@@ -369,14 +357,12 @@ const PERSON_BRIEFLY = new Set<keyof typeof personOperations>(["terminal"]);
 export const personClient = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
 	PERSON_SAFE_TWICE,
-	PERSON_BRIEFLY,
 );
 
 /** A person's store's client by ref, before its refusal is read as the upload's. */
 const personClientOfRef = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
 	PERSON_SAFE_TWICE,
-	PERSON_BRIEFLY,
 );
 
 /**

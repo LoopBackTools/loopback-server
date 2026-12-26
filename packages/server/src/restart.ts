@@ -185,23 +185,12 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 /**
  * A store restarts itself once newer code calls it, and a deploy resets one that is still awake on the
  * old code minutes later; either way its new instance is up within moments, and a retry on a fresh stub
- * reaches it: six more tries, from 100 ms, doubling, with jitter. That is about six seconds in all, as
- * long as the platform's own tries take at a call we leave to it, so a read waits for a store no less
- * than a reply does.
+ * reaches it: five more tries, from 100 ms, doubling, with jitter, about three seconds in all.
  */
 const RETRY = Schedule.exponential("100 millis").pipe(Schedule.jittered);
 
 /** How many more tries that is. */
-const TIMES = 6;
-
-/** And for a call that does harm when it runs late (`SafeTwice`): about three seconds in all. */
-const TIMES_BRIEFLY = 5;
-
-/**
- * Whether a call may run twice, and so be tried again by us: `"briefly"` where a second run does no
- * harm at once but may later, so it gives up sooner.
- */
-export type SafeTwice = boolean | "briefly";
+const TIMES = 5;
 
 /**
  * What the stub for one try at a call is made with: how often the platform itself may send the call
@@ -294,7 +283,7 @@ export const openSocket = <E>(
  *   a stub is no use once its object has reset, and must make that stub with the options it is
  *   handed, which say who tries the call again: we do, or the platform, and never both. A call
  *   the object never answered is the defect, unless `safeTwice` says running it again is safe:
- *   then it is tried again while the refusal is one to try again, at most six times more, and is
+ *   then it is tried again while the refusal is one to try again, at most five times more, and is
  *   the defect once the tries are spent. A refusal is one to try again when the platform says so
  *   (`platformRetryable`), or the call met the store's own restart, which rejects it with
  *   `reason` as its message and Cloudflare does not mark retryable; never when the object is
@@ -302,7 +291,7 @@ export const openSocket = <E>(
  *   can land after the store ran the call and before its answer left, so a reply, say, may
  *   already be recorded, and running it again could apply it twice. A reset the call itself
  *   causes, such as a read that overflows the cache, comes back with every try, so none is tried
- *   again more than six times. A call that isn't safe to run twice is left to the platform's own
+ *   again more than five times. A call that isn't safe to run twice is left to the platform's own
  *   tries, which send it again only where it can't have run. They can't stand in for ours: a call
  *   whose connection broke while the store was at work on it, and one that never arrived, are
  *   rejected alike, `retryable` and nothing else.
@@ -321,25 +310,19 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 		platformRetryable(cause) || (marksOf(cause)?.overloaded !== true && isRestart(cause, reason));
 
 	/** Makes one try, `once`, again as `safeTwice` allows, and dies of what the last was refused with. */
-	const tried = <A>(once: Effect.Effect<A, Refused>, safeTwice: SafeTwice): Effect.Effect<A> => {
-		const again = {
-			schedule: RETRY,
-			times: safeTwice === "briefly" ? TIMES_BRIEFLY : TIMES,
-			while: retryable,
-		};
-
-		return (safeTwice === false ? once : Effect.retry(once, again)).pipe(
-			Effect.catchTag("Refused", ({ cause }) => Effect.die(unanswered(cause))),
-		);
-	};
+	const tried = <A>(once: Effect.Effect<A, Refused>, safeTwice: boolean): Effect.Effect<A> =>
+		(safeTwice
+			? Effect.retry(once, { schedule: RETRY, times: TIMES, while: retryable })
+			: once
+		).pipe(Effect.catchTag("Refused", ({ cause }) => Effect.die(unanswered(cause))));
 
 	const reach = <A>(
 		send: (options: StubOptions | undefined) => Promise<A>,
-		safeTwice: SafeTwice,
+		safeTwice: boolean,
 	): Effect.Effect<A> =>
 		tried(
 			Effect.tryPromise({
-				try: () => send(safeTwice === false ? undefined : OURS_ALONE),
+				try: () => send(safeTwice ? OURS_ALONE : undefined),
 				catch: (cause) => new Refused({ cause }),
 			}),
 			safeTwice,
@@ -360,7 +343,7 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 
 	const answer = <J, A, E>(
 		send: (options: StubOptions | undefined) => Promise<J>,
-		safeTwice: SafeTwice,
+		safeTwice: boolean,
 		decode: (answered: J) => Exit.Exit<A, E | Outdated>,
 	) =>
 		reach(send, safeTwice).pipe(

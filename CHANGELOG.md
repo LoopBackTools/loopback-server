@@ -23,9 +23,9 @@
   None of it is kept, and what the core held of it is let go at once. The core sets memory aside for a file
   only as its bytes come. A line that sends 0.7 Mbit/s is fast enough, for a video of 50 MB too. The contract is
   unchanged, and a deployment has nothing to set.
-- **A read gives up on a store it can't reach after about six seconds, not after half a minute and more.** Since
+- **A read gives up on a store it can't reach after about three seconds, not after half a minute and more.** Since
   Cloudflare tries a call to a Durable Object again by itself, its tries multiplied with the server's own, up to
-  30 for one read. A call that is safe to run twice is now tried by the server alone, up to six times more; any
+  30 for one read. A call that is safe to run twice is now tried by the server alone, up to five times more; any
   other, such as a reply, by Cloudflare alone, which never runs one twice. It holds for Messages' stores too, as
   it did for Connect's.
 - **An agent's wait outlasts a store that is away for a minute and a half, and its client hears so all the

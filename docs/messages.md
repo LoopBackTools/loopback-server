@@ -636,7 +636,7 @@ this section says which is Messages'.
   with the server's backoff (`OUTDATED_RETRY`: six tries more, from 50 ms, doubling, with jitter). A
   call the store never answered, as one a deploy's reset met, is made again on a fresh stub where
   its operation is safe to run twice (a board's `follow`, `head`, `waitResult`, `removePerson` and
-  `keepWords`, and all of a directory's), at most six times more, from 100 ms, doubling, with
+  `keepWords`, and all of a directory's), at most five times more, from 100 ms, doubling, with
   jitter, and never where the object is overloaded. The stub for such a call is made with the
   platform's own tries off, which would multiply with ours; any other call is left to them, as they
   never run one twice. A call still unanswered once its tries are spent, whatever the platform

@@ -256,14 +256,12 @@ logic changes as well as shapes. A tab only has to read the messages.
   refused once they are spent is `SpaceUnreachable`, as one the space never answered is.
 - **A call the space never answered is tried again by us or by the platform, never by both.**
   Cloudflare sends a call that can't have run up to four times more by itself, within 10 seconds, so
-  six tries of ours were up to 30, and half a minute, where a store couldn't be reached. An
-  operation that is safe to run twice is ours: six tries more, from 100 ms, doubling, with jitter,
-  about six seconds in all, on stubs made with `retry: { maxRetries: 0 }` (`storeCalls`). Every
-  other is the platform's, which never runs one twice. A turn's end (`terminal`) is given five tries
-  more, about three seconds, as one that runs late closes what the next turn has asked. An agent's
-  wait is ours too, for about two minutes, its caller told before each try (`replyTo`), and so is one
-  on a Messages board, for as long as its call is held (`holdWait`). We can't
-  leave the first kind to it as well: a call whose connection broke while the space was at work on
+  five tries of ours were up to 30 sends, and half a minute, where a store couldn't be reached. An
+  operation that is safe to run twice is ours: five tries more, from 100 ms, doubling, with jitter,
+  about three seconds in all, on stubs made with `retry: { maxRetries: 0 }` (`storeCalls`). Every
+  other is the platform's, which never runs one twice. An agent's wait is ours too, for about two
+  minutes, its caller told before each try (`replyTo`), and so is one on a Messages board, for as
+  long as its call is held (`holdWait`). We can't leave the first kind to it as well: a call whose connection broke while the space was at work on
   it isn't sent again, and the error is the one of a call that never arrived, `retryable` and
   nothing else.
 - **One rule for every product's stores.** How a store meets newer code, and how every call to one

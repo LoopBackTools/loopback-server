@@ -3,7 +3,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Cause, Duration, Effect, Exit, Fiber, Result } from "effect";
+import { Cause, Duration, Effect, Exit, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { askPosition, BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
@@ -699,58 +699,57 @@ describe("the client, meeting a space's restart", () => {
 		}),
 	);
 
-	it.effect("gives up on a turn's end sooner than on a read, as it closes whatever is open", () =>
+	/** What becomes of `call` where the store can't be reached at all, and how often it was tried by when. */
+	const outOfReach = Effect.fnUntraced(function* (
+		call: (space: ReturnType<typeof personClient>) => Effect.Effect<unknown, unknown>,
+	) {
+		const lost = Object.assign(new Error("Network connection lost."), { retryable: true });
+		let calls = 0;
+
+		const space = personClient(
+			() => ({
+				call: () => {
+					calls += 1;
+
+					return Promise.reject(lost);
+				},
+			}),
+			{ ...caller, reader: READER },
+		);
+
+		const trying = yield* Effect.forkChild(Effect.exit(call(space)));
+		// Its pauses, 100 ms and doubling, are 3.1 s in all, each a fifth shorter or longer.
+		yield* TestClock.adjust(Duration.seconds(2.4));
+		const early = calls;
+		yield* TestClock.adjust(Duration.seconds(1.4));
+
+		// A sixth more would end after 5 seconds at the earliest.
+		const ended = trying.pollUnsafe();
+
+		return {
+			early,
+			calls,
+			diedOfIt:
+				ended !== undefined && Exit.isSuccess(ended) && unansweredWith(ended.value) === lost,
+		};
+	});
+
+	it.effect("tries a read five times more, over about three seconds", () =>
 		Effect.gen(function* () {
-			const lost = Object.assign(new Error("Network connection lost."), { retryable: true });
-			let calls = 0;
-
-			const space = personClient(
-				() => ({
-					call: () => {
-						calls += 1;
-
-						return Promise.reject(lost);
-					},
-				}),
-				{ ...caller, reader: READER },
-			);
-
-			const ending = yield* Effect.forkChild(
-				Effect.exit(
-					space.terminal({ input: { event: "turn", session: "s" }, actor: { id: "ada" } }),
-				),
-			);
-
-			// Its pauses are 3.1 s in all, each a fifth shorter or longer: a sixth would end past 5 s.
-			yield* TestClock.adjust(Duration.seconds(4));
-			expect(unansweredWith(yield* Fiber.join(ending))).toBe(lost);
-			expect(calls).toBe(6);
+			const { early, calls, diedOfIt } = yield* outOfReach((space) => space.page("open", null, 1));
+			expect(early).toBeLessThan(6);
+			expect({ calls, diedOfIt }).toEqual({ calls: 6, diedOfIt: true });
 		}),
 	);
 
-	it.effect("tries a read six times more, over as long as the platform tries a reply", () =>
+	it.effect("tries a turn's end no more often than a read", () =>
 		Effect.gen(function* () {
-			const lost = Object.assign(new Error("Network connection lost."), { retryable: true });
-			let calls = 0;
-
-			const space = personClient(
-				() => ({
-					call: () => {
-						calls += 1;
-
-						return Promise.reject(lost);
-					},
-				}),
-				{ ...caller, reader: READER },
+			const { early, calls, diedOfIt } = yield* outOfReach((space) =>
+				space.terminal({ input: { event: "turn", session: "s" }, actor: { id: "ada" } }),
 			);
 
-			const reading = yield* Effect.forkChild(Effect.exit(space.page("open", null, 1)));
-			// Its pauses, 100 ms and doubling, are 6.3 s in all, each a fifth shorter or longer.
-			yield* TestClock.adjust(Duration.seconds(5));
-			expect(calls).toBeLessThan(7);
-			yield* TestClock.adjust(Duration.seconds(3));
-			expect(unansweredWith(yield* Fiber.join(reading))).toBe(lost);
-			expect(calls).toBe(7);
+			expect(early).toBeLessThan(6);
+			expect({ calls, diedOfIt }).toEqual({ calls: 6, diedOfIt: true });
 		}),
 	);
 
