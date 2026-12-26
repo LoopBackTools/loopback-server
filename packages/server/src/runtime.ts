@@ -1,5 +1,4 @@
 import type { ManagedRuntime } from "effect";
-import type { StubOptions } from "./restart.ts";
 
 /**
  * Where a store is made, what it runs in, and how it is emptied, for every product's stores: the
@@ -91,7 +90,7 @@ export const storeStub = <T extends Rpc.DurableObjectBranded | undefined>(
 	namespace: DurableObjectNamespace<T>,
 	name: string,
 	location: DurableObjectLocationHint | undefined,
-	options?: StubOptions,
+	options?: DurableObjectNamespaceGetDurableObjectOptions,
 ): DurableObjectStub<T> =>
 	namespace.getByName(
 		name,
