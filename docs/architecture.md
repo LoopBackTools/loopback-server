@@ -309,13 +309,11 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   A next socket that can't be opened, or would end no later, as with a credential that isn't renewed,
   changes nothing: the one in use is heard until it ends, and the client connects again as after any
   close, which is also all that a client does that doesn't know the header.
-  A socket that hasn't said it closed ten seconds after its end (`LOST_AFTER_MS`) is taken for lost, as
-  its connection may have died on the way: the client closes it, and goes on as after any other code,
-  from the next one's first frame, or by connecting again.
-  One that goes silent long before its end is given up too. The client pings each socket every 25
+  A socket whose connection died on the way never says that it closed, so its silence tells, whether or
+  not it has an end. The client pings each socket every 25
   seconds, and the platform answers without waking the store (`setWebSocketAutoResponse`). After two
   pings in a row with neither an answer nor a frame (`UNANSWERED_AT_MOST`) the client opens another, as
-  it does ahead of an end, and goes on from that one's first frame. Whoever follows it hears of a drop
+  it does ahead of an end, or takes the one it opened for that, and goes on from its first frame. Whoever follows it hears of a drop
   only where no other begins within ten seconds (`REPLACED_WITHIN_MS`). A first frame is heard only once
   all of it is here, with the answers waiting behind it, so ten pings may pass before it comes
   (`UNANSWERED_BEFORE_FIRST`): a page's megabytes over a slow line are no silence. A socket that never opens

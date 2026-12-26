@@ -122,13 +122,6 @@ const AHEAD_MS = 30_000;
 const LATER_MS = 1000;
 
 /**
- * How long after its end a socket that hasn't said it closed is taken for lost: longer than the
- * server takes to close one that has ended, which is five seconds at most, and a browser to say so.
- * A connection that died on the way says nothing of its end, and the server sends it nothing more.
- */
-const LOST_AFTER_MS = 10_000;
-
-/**
  * How long another socket has to begin in place of one that has gone silent, before whoever follows
  * it is told of the drop: it has shown what it last heard as live for a minute by then.
  */
@@ -173,10 +166,9 @@ const unheard = (frames: ReadonlyArray<string>, heard: ReadonlyArray<string>) =>
  * out, the next, so nothing is missed while they change. It answers the code the one in use closed
  * with while no other had begun, or fails as the first one's ticket was refused. A next one that
  * can't be opened, or that would end no later, as with a credential that isn't renewed, changes
- * nothing: the one in use is heard until it closes. One that hasn't said it closed some time after
- * its end (`LOST_AFTER_MS`) is taken for lost, as one that closed with 1006, and is closed. So is one
- * that has gone silent (`OpenSocket.silent`), once another has begun in its place, so whoever follows
- * it hears of no drop; or, where none does in time (`REPLACED_WITHIN_MS`), without one.
+ * nothing: the one in use is heard until it closes. One that has gone silent (`OpenSocket.silent`) is
+ * taken for lost, as one that closed with 1006, and is closed, once another has begun in its place, so
+ * whoever follows it hears of no drop; or, where none does in time (`REPLACED_WITHIN_MS`), without one.
  */
 export const followed = Effect.fnUntraced(function* (open: Opens, follower: Follower) {
 	const scope = yield* Effect.scope;
@@ -259,13 +251,6 @@ export const followed = Effect.fnUntraced(function* (open: Opens, follower: Foll
 		);
 	};
 
-	/** The code a socket that ends at `endsAt` is taken to have closed with, once it is taken for lost. */
-	const lost = Effect.fnUntraced(function* (endsAt: number) {
-		yield* Effect.sleep(endsAt + LOST_AFTER_MS - (yield* Clock.currentTimeMillis));
-
-		return ABNORMAL_CLOSURE;
-	});
-
 	/**
 	 * The code `held`, which has gone silent, is taken to have closed with, once another has begun in
 	 * its place or none did in time.
@@ -317,9 +302,7 @@ export const followed = Effect.fnUntraced(function* (open: Opens, follower: Foll
 					);
 				}
 
-				const ended = endsAt === undefined ? closing : Effect.race(closing, lost(endsAt));
-
-				closed(held, yield* Effect.race(ended, Effect.andThen(silent, replaced(held))));
+				closed(held, yield* Effect.race(closing, Effect.andThen(silent, replaced(held))));
 			}),
 		);
 

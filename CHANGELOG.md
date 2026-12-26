@@ -12,8 +12,7 @@
   seconds, and now minds the answer: after two pings in a row without one it opens another socket and goes on from
   a whole snapshot, about a minute after the connection died, or about three on a page in the background, where
   browsers slow the pings. `InboxState.status` reads `reconnecting` only where no other socket begins within ten
-  seconds. A socket that hasn't closed ten seconds after its end is taken for lost as well, and a ticket that
-  hasn't come within 30 seconds is asked for again. A deployment has nothing to set.
+  seconds. A ticket that hasn't come within 30 seconds is asked for again. A deployment has nothing to set.
 - **A board deletes the receipts and wait tasks that have run out a minute's worth at a time.** Its alarm fired
   for each one, so a busy minute of answers was a busy minute of alarms two days later. It's now set for the full
   minute after the next one runs out, and takes all that have by then. How long each may be used is unchanged, and

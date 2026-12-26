@@ -396,16 +396,18 @@ describe("a room whose socket is about to end", () => {
 });
 
 /**
- * A socket whose end never reaches the client: its connection died on the way, or the close did. The
- * server closes one at most five seconds after its end, so the client gives it ten. Each socket here
- * lasts a minute, and the time is the test's own.
+ * A socket whose connection dies once the next one is open, so its end never reaches the client. Its
+ * silence gives it away, as it does a socket's with no end. Each lasts a minute, and the time is the
+ * test's own.
  */
 describe("a socket that never says it closed", () => {
 	const SECOND_MS = 1000;
 	/** When the next socket is opened, for one that lasts a minute. */
 	const AHEAD = 30 * SECOND_MS;
-	/** From then until the first is taken for lost. */
-	const UNTIL_LOST = 40 * SECOND_MS;
+	/** From then until the first is given up: it answered its ping at 25 seconds, and none after. */
+	const UNTIL_SILENT = 70 * SECOND_MS;
+	/** From then until whoever follows it is told, where the next one is open and never begins. */
+	const UNTIL_TOLD = 10 * SECOND_MS;
 	const refusal = Response.json({ code: "core.starting", message: "Wait." }, { status: 503 });
 
 	beforeEach(() => {
@@ -434,14 +436,16 @@ describe("a socket that never says it closed", () => {
 	};
 
 	it("gives way to the next, from which a feed hears everything as it stands, and is closed", async () => {
-		const { heard, first, second } = await followedFeed([60, undefined]);
-		await pass(UNTIL_LOST - SECOND_MS);
+		const { server, heard, first, second } = await followedFeed([60, undefined]);
+		first.answers = false;
+		await pass(UNTIL_SILENT - SECOND_MS);
 		expect(heard).toEqual(["snapshot"]);
 		expect(first.closed).toBe(false);
 
-		await pass(2 * SECOND_MS);
+		await pass(SECOND_MS);
 		expect(heard).toEqual(["snapshot", "snapshot", "ask.opened b"]);
 		expect(first.closed).toBe(true);
+		expect(server.asked("own")).toBe(2);
 		second.receive(opened("c"));
 		await pass(0);
 		expect(heard.at(-1)).toBe("ask.opened c");
@@ -449,7 +453,8 @@ describe("a socket that never says it closed", () => {
 
 	it("changes nothing with what it says after", async () => {
 		const { server, heard, first } = await followedFeed([60, undefined]);
-		await pass(UNTIL_LOST + SECOND_MS);
+		first.answers = false;
+		await pass(UNTIL_SILENT);
 		first.receive(opened("late"));
 		first.closeWith(ENDED);
 		await pass(60 * SECOND_MS);
@@ -459,72 +464,113 @@ describe("a socket that never says it closed", () => {
 
 	it("is followed by one that is followed in its turn", async () => {
 		const { server, first } = await followedFeed([60, 120, undefined]);
-		await pass(UNTIL_LOST + SECOND_MS);
+		first.answers = false;
+		await pass(UNTIL_SILENT);
 		expect(first.closed).toBe(true);
 		expect(server.asked("own")).toBe(2);
 
 		// The second was opened 30 s ahead of the first one's end, and lasts 120.
-		await pass(120 * SECOND_MS - AHEAD - UNTIL_LOST);
+		await pass(120 * SECOND_MS - AHEAD - UNTIL_SILENT);
 		expect(server.asked("own")).toBe(3);
 	});
 
-	it("isn't taken for lost when it closes late, but in time: each change is heard once, and nothing starts afresh", async () => {
+	it("is heard on for as long as it answers, when it closes late: each change is heard once, and nothing starts afresh", async () => {
 		const { heard, first } = await followedFeed([60, undefined]);
 		first.receive(opened("b"));
-		await pass(UNTIL_LOST - 2 * SECOND_MS);
+		await pass(90 * SECOND_MS);
+		expect(first.closed).toBe(false);
 		first.closeWith(ENDED);
 		await pass(60 * SECOND_MS);
 		expect(heard).toEqual(["snapshot", "ask.opened b"]);
 	});
 
-	it("is never taken for lost when its ticket named no end, as with a fixed token", async () => {
-		const server = serverOf([undefined]);
+	it("has a feed go on over another when the next was refused", async () => {
+		const server = serverOf([60, refusal, undefined]);
 		const heard = following(server);
 		await pass(0);
-		const only = socketNow("own", 1);
-		only.receive(snapshot());
-		await pass(2 * 60 * 60 * SECOND_MS);
-		expect(only.closed).toBe(false);
-		expect(server.asked("own")).toBe(1);
+		const first = socketNow("own", 1);
+		first.receive(snapshot());
+		await pass(AHEAD);
+		first.answers = false;
+		await pass(UNTIL_SILENT - SECOND_MS);
+		expect(server.asked("own")).toBe(2);
 
-		only.receive(opened("b"));
+		await pass(SECOND_MS);
+		socketNow("own", 3).receive(snapshot("a"));
 		await pass(0);
-		expect(heard).toEqual(["snapshot", "ask.opened b"]);
+		expect(heard).toEqual(["snapshot", "snapshot"]);
+		expect(first.closed).toBe(true);
 	});
 
-	it.each([
-		["was refused", refusal],
-		["was opened and never begun", undefined],
-	])("has a feed connect again when the next %s", async (_, next) => {
-		const server = serverOf([60, next, undefined]);
+	it("has a feed connect again when the next was opened and never begun", async () => {
+		const server = serverOf([60, undefined, undefined]);
 		const heard = following(server);
 		await pass(0);
-		socketNow("own", 1).receive(snapshot());
-		await pass(AHEAD + UNTIL_LOST - SECOND_MS);
+		const first = socketNow("own", 1);
+		first.receive(snapshot());
+		await pass(AHEAD);
+		first.answers = false;
+		await pass(UNTIL_SILENT + UNTIL_TOLD - SECOND_MS);
 		expect(heard).toEqual(["snapshot"]);
 		expect(server.asked("own")).toBe(2);
 
+		await pass(SECOND_MS);
+		expect(heard).toEqual(["snapshot", "disconnected"]);
 		// The backoff's first wait is half a second, and its jitter at most a fifth more.
-		await pass(2 * SECOND_MS);
+		await pass(SECOND_MS);
 		socketNow("own", 3).receive(snapshot("a"));
 		await pass(0);
 		expect(heard).toEqual(["snapshot", "disconnected", "snapshot"]);
 	});
 
-	it("has a room connect again when no next one could be opened", async () => {
-		const { client } = serverOf([60, refusal, undefined]);
+	/** A room on its first socket, and each status it has said. */
+	const heldRoom = async (issued: ReadonlyArray<Issued>) => {
+		const { client, asked } = serverOf(issued);
 		const room = client.room({ id: "thread-1", owner: "ada" }, { revs: () => [] });
 		const states: Array<string> = [];
 		room.onState(({ status }) => states.push(status));
 		running.push(() => room.close());
-
 		await pass(0);
-		admitted(socketNow("room", 1), "c1");
-		await pass(AHEAD + UNTIL_LOST - SECOND_MS);
-		expect(states).toEqual(["open"]);
-		await pass(2 * SECOND_MS);
+		const first = socketNow("room", 1);
+		admitted(first, "c1");
+		await pass(AHEAD);
+		first.answers = false;
+
+		return { asked, room, states, first };
+	};
+
+	it("has a room on the next as soon as that has begun, and is closed", async () => {
+		const { asked, room, states, first } = await heldRoom([60, undefined]);
+		admitted(socketNow("room", 2), "c2");
+		await pass(0);
+		expect(room.client()).toBe("c2");
+		expect(first.closed).toBe(true);
+
+		await pass(3 * 60 * SECOND_MS);
+		expect(asked("room")).toBe(2);
+		expect(new Set(states)).toEqual(new Set(["open"]));
+	});
+
+	it("has a room on the next when that begins only once the first is given up", async () => {
+		const { asked, room, states, first } = await heldRoom([60, undefined]);
+		await pass(UNTIL_SILENT + UNTIL_TOLD - SECOND_MS);
+		expect(room.client()).toBe("c1");
+		admitted(socketNow("room", 2), "c2");
+		await pass(0);
+		expect(room.client()).toBe("c2");
+		expect(first.closed).toBe(true);
+		expect(asked("room")).toBe(2);
+		expect(new Set(states)).toEqual(new Set(["open"]));
+	});
+
+	it("has a room go on over another when no next one could be opened", async () => {
+		const { asked, room, states } = await heldRoom([60, refusal, undefined]);
+		await pass(UNTIL_SILENT);
+		expect(asked("room")).toBe(3);
 		admitted(socketNow("room", 3), "c2");
-		expect(states).toEqual(["open", "connecting", "open"]);
+		await pass(0);
+		expect(room.client()).toBe("c2");
+		expect(new Set(states)).toEqual(new Set(["open"]));
 	});
 });
 
