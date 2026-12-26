@@ -140,6 +140,12 @@ const asked = (gate: ReturnType<typeof jwtGate>, bearer: string) =>
 const freshnessOf = (exit: Exit.Exit<Admitted, unknown>) =>
 	Exit.isSuccess(exit) ? { freshUntil: exit.value.freshUntil } : { refused: refusal(exit) };
 
+/** Makes a gate that takes `audience` for everything, and `its` for the mount `mount` alone. */
+const making =
+	(audience: string | ReadonlyArray<string>, mount: string, its = "https://edge.test/fixture") =>
+	() =>
+		jwtGate({ ...OPTIONS, audience, mountAudiences: { [its]: mount } });
+
 describe("a JWT gate", () => {
 	it("opens the space the token's claim names, as the person its subject names", async () => {
 		const exit = await admit(await token());
@@ -306,6 +312,26 @@ describe("a JWT gate", () => {
 				refused: new Unauthorized({ reason: "The token must carry an `exp`, a time it runs out." }),
 			});
 		}
+	});
+
+	it("refuses, as it is made, an audience that is a mount's and everything's at once, or an empty audience or name", () => {
+		for (const both of [
+			"https://edge.test/fixture",
+			["https://edge.test/inbox", "https://edge.test/fixture"],
+		]) {
+			expect(making(both, "fixture"), String(both)).toThrow(NotConfigured);
+			expect(making(both, "fixture"), String(both)).toThrow("never in both");
+		}
+
+		for (const empty of [
+			making("https://edge.test/inbox", ""),
+			making("https://edge.test/inbox", "fixture", ""),
+		]) {
+			expect(empty).toThrow(NotConfigured);
+			expect(empty).toThrow("neither may be empty");
+		}
+
+		expect(making("https://edge.test/inbox", "fixture")).not.toThrow();
 	});
 
 	it("refuses, as it is made, a most that is no positive number of seconds", () => {
@@ -494,6 +520,22 @@ describe("a JWT gate", () => {
 		expect(refused).toMatchObject({
 			reason: "A bearer token is required.",
 		});
+	});
+
+	it("refuses a token for a mount's audience altogether unless it is told of that mount's", async () => {
+		const mounts = await token({}, { audience: "https://edge.test/fixture" });
+
+		expect(outcomeOf(await admit(mounts))).toEqual({
+			refused: new Unauthorized({ reason: "The token is not valid." }),
+		});
+
+		// The control: told of it, the gate takes the audience, and asks for the device's key instead.
+		const told = await admit(mounts, {
+			...OPTIONS,
+			mountAudiences: { "https://edge.test/fixture": "fixture" },
+		});
+
+		expect(JSON.stringify(outcomeOf(told))).toContain("for one mount alone");
 	});
 
 	it("refuses a token from another issuer, for another audience, or signed by another key", async () => {

@@ -30,8 +30,25 @@ export interface JwtGateOptions {
 	readonly fetcher?: Pick<Fetcher, "fetch">;
 	/** The `iss` every token must carry; MCP clients are sent here to sign in. */
 	readonly issuer: string;
-	/** The audiences a token may be for; it must carry at least one of them in `aud`. */
+	/**
+	 * The audiences of the tokens that are good for everything the edge serves. A token must carry at
+	 * least one of these, or of `mountAudiences`, in `aud`.
+	 */
 	readonly audience: string | ReadonlyArray<string>;
+	/**
+	 * The audiences whose tokens are good for one mount alone, each with that mount's name, such as
+	 * `{ "https://api.example.com/fixture": "fixture" }`. A token that carries one is let in at that
+	 * mount's paths alone (`Admitted.only`), whatever else its `aud` names, and only as DPoP, bound to its
+	 * device's key: one sent as a bearer token is refused, and so is one that carries two mounts'.
+	 * `deviceClaim` says what names the device (`Admitted.device`). An audience named here and in
+	 * `audience` too, one that is empty, or one given no mount's name refuses the gate as it is made
+	 * (`NotConfigured`). Unset, no token is for one mount alone, and one that carries only a mount's
+	 * audience is refused.
+	 *
+	 * A login issues such a token for the mount's audience and no other, and never as a claim on a token
+	 * for one of `audience`: an edge that isn't told of the mount's would take it for everything.
+	 */
+	readonly mountAudiences?: Readonly<Record<string, string>>;
 	/**
 	 * The signature algorithms a token may use: `EdDSA`, `ES256` and `RS256` unless said otherwise.
 	 * `ML-DSA-87-ES384` is the joined signature of RFC 10073 (`@loopbacktools/server/composite`), which
@@ -71,18 +88,8 @@ export interface JwtGateOptions {
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly website?: (claims: Readonly<Record<string, unknown>>) => boolean;
 	/**
-	 * The one mount a verified token is good for, by its name, read from its claims: where the login
-	 * issues a token for that mount's own audience, one of `audience`, such as `<origin>/<its name>`, and
-	 * never as a claim on a token for the inbox's, which a gate that doesn't know the claim would take
-	 * for the whole inbox. Such a token is let in at that mount's paths alone (`Admitted.only`), and only
-	 * as DPoP, bound to its device's key: one sent as a bearer token is refused. `deviceClaim` says what
-	 * names the device (`Admitted.device`). Unset, or `undefined`, the token is good for everything.
-	 */
-	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
-	readonly only?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
-	/**
-	 * The claim that names the device a token for one mount alone (`only`) is for, such as the id the
-	 * login keeps the device's sign-in under, so that what a mount says of a device can be looked up
+	 * The claim that names the device a token for one mount alone (`mountAudiences`) is for, such as the
+	 * id the login keeps the device's sign-in under, so that what a mount says of a device can be looked up
 	 * among the person's sign-ins. Such a token without it, or with anything but a text there, is
 	 * refused. Unset, the device is named by the RFC 7638 thumbprint of the key the token is bound to,
 	 * its `cnf.jkt`.
@@ -191,6 +198,9 @@ const BOUND_AS_BEARER =
 const ONLY_UNBOUND =
 	"The token is for one mount alone, and is good only with its device's key: send it as `Authorization: DPoP`, with a DPoP proof.";
 
+/** Why a token is refused that carries the audiences of two mounts, as it can't be for either alone. */
+const ONLY_TWO = "The token is for more than one mount alone.";
+
 /** Why a token bound to no key is refused as DPoP. */
 const NOT_BOUND = "The token carries no key thumbprint, `cnf.jkt`, for a DPoP proof to match.";
 
@@ -207,6 +217,10 @@ const jktOf = (payload: Readonly<JWTPayload>): string | undefined => {
 
 	return read.success ? read.data.jkt : undefined;
 };
+
+/** The audiences a verified token carries: its `aud`, one of them or several. */
+const audiencesOf = ({ aud }: Readonly<JWTPayload>): ReadonlyArray<string> =>
+	Predicate.isString(aud) ? [aud] : (aud ?? []);
 
 /** Whether an option the gate takes as an origin is unset, or an origin as `URL` writes one. */
 const originOrUnset = (origin: string | undefined) =>
@@ -287,13 +301,14 @@ const KEYS_OUT_OF_REACH =
  * a bound one sent as a bearer token, carries the DPoP challenge (RFC 9449 §7.1).
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there, whether its client is a website's, as `website` reads it, and the one mount it
- * is good for, as `only` reads it, with its device, by `deviceClaim` or the key it is bound to. Keys
- * are fetched from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so
- * it refuses nothing: the request dies as `RetryLater`, which asks the caller to try again and is
+ * is good for, where its audience is a mount's (`mountAudiences`), with its device, by `deviceClaim` or
+ * the key it is bound to. Keys are fetched from the key set and cached by the isolate. A key set out of
+ * reach is not the caller's fault, so it refuses nothing: the request dies as `RetryLater`, which asks the caller to try again and is
  * logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
  * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
- * it is made (`NotConfigured`), and so does a `publicOrigin` that is no origin. Given `algorithms`, a
+ * it is made (`NotConfigured`), and so does a `publicOrigin` that is no origin, and an audience that is
+ * a mount's and everything's at once. Given `algorithms`, a
  * token may be signed with the joined signature too. Both kinds meet once the signature is checked,
  * before any claim is read, so there is one set of checks and neither kind is held to less.
  */
@@ -324,6 +339,25 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			"The JWT gate's publicOrigin must be an origin, such as https://api.example.com, with no path, query or trailing slash, or unset.",
 		);
 	}
+
+	const everywhere = Predicate.isString(options.audience) ? [options.audience] : options.audience;
+	const mountOf = new Map(Object.entries(options.mountAudiences ?? {}));
+
+	for (const [audience, mount] of mountOf) {
+		if (everywhere.includes(audience)) {
+			throw new NotConfigured(
+				`The JWT gate's audience ${audience} is named for everything and for the mount "${mount}" alone: name it in \`audience\` or in \`mountAudiences\`, never in both.`,
+			);
+		}
+
+		if (audience === "" || mount === "") {
+			throw new NotConfigured(
+				`The JWT gate's mountAudiences must name each audience and its mount, and neither may be empty: it has "${audience}" for the mount "${mount}".`,
+			);
+		}
+	}
+
+	const audience = [...everywhere, ...mountOf.keys()];
 
 	/**
 	 * How recent a sign-in is, at `now` (ms), for a token whose `auth_time` is `signedIn`: unbounded
@@ -376,7 +410,6 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 
 	const nameClaim = options.nameClaim ?? "name";
 	const roleClaim = options.roleClaim ?? "role";
-	const audience = Predicate.isString(options.audience) ? options.audience : [...options.audience];
 
 	return {
 		authenticate: Effect.fnUntraced(function* (request: Request) {
@@ -518,7 +551,13 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 
 			// A token for one mount alone is its device's, which proves it by the key it is bound to: as a
 			// bearer token it proves nothing, and is refused.
-			const only = options.only?.(verified.payload);
+			const [only, another] = new Set(
+				audiencesOf(verified.payload).flatMap((each) => mountOf.get(each) ?? []),
+			);
+
+			if (another !== undefined) {
+				return yield* refuse(ONLY_TWO);
+			}
 
 			if (only !== undefined && presented.scheme === "Bearer") {
 				return yield* new Unauthorized({

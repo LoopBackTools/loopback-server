@@ -816,10 +816,11 @@ every time.
     says so. Given `website(claims)`, it says too whether the token was issued to a client whose
     code goes to a website (`Admitted.website`), which runs none of the plugin's hooks, so `/mcp`
     lists it none of the plugin's tools and answers a call to one as a call to a tool there is none
-    of; without it, no token is, and every token gate's caller keeps them. Given `only(claims)`, it
-    says the one mount a token is good for, by its name, where the login issues a token for that
-    mount's own audience (`Admitted.only`): every other path refuses it, and it is let in only as
-    DPoP, for its device. `deviceClaim` names the claim that says which device that is, such as the
+    of; without it, no token is, and every token gate's caller keeps them. `audience`
+    names the audiences whose tokens are good for everything, and `mountAudiences` those whose tokens
+    are good for one mount alone, each with the mount's name (`Admitted.only`): every other path
+    refuses such a token, whatever else it is for, and it is let in only as DPoP, for its device. An
+    audience named in both refuses the gate as it is made. `deviceClaim` names the claim that says which device that is, such as the
     id the login keeps the device's sign-in under, and such a token without it is refused; unset,
     the device is the thumbprint of the key the token is bound to. `algorithms` names the
     signatures a token may have, `EdDSA`, `ES256` and `RS256` unless it's given. With

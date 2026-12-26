@@ -1130,9 +1130,15 @@ describe("a mount's failure", () => {
 /** The audience of a token for the fixture mount alone. */
 const FIXTURE_ONLY = `${ORIGIN}/fixture`;
 
+/** A second audience of tokens for the fixture mount alone. */
+const FIXTURE_ALSO = `${ORIGIN}/fixture/also`;
+
+/** The audience of a token for another mount alone. */
+const OTHER_ONLY = `${ORIGIN}/other`;
+
 /**
  * A deployment gated by a login's JWTs, as `jwtDeployment`'s is, whose gate takes tokens for the
- * inbox's audience and for the fixture mount's own, which are good for that mount alone (`only`),
+ * inbox's audience and for the fixture mount's own, which are good for that mount alone (`mountAudiences`),
  * and a signer of either for `person-1` in `acme`, bound to `jkt` where it is given, with `claims`
  * besides. The gate names a token's device by `deviceClaim`, where one is given.
  */
@@ -1147,10 +1153,14 @@ const onlyDeployment = async (mounts: ReadonlyArray<Mount<Env>>, deviceClaim?: s
 					jwksUrl: `${ISSUER}/.well-known/jwks.json`,
 					fetcher: { fetch: async () => Response.json(keys) },
 					issuer: ISSUER,
-					audience: [AUDIENCE, FIXTURE_ONLY],
+					audience: AUDIENCE,
+					mountAudiences: {
+						[FIXTURE_ONLY]: "fixture",
+						[FIXTURE_ALSO]: "fixture",
+						[OTHER_ONLY]: "other",
+					},
 					spaceClaim: "workspace",
 					as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
-					only: (claims) => (claims["aud"] === FIXTURE_ONLY ? "fixture" : undefined),
 					...(deviceClaim !== undefined && { deviceClaim }),
 					maxLifetimeSeconds: MAX_LIFETIME_SECONDS,
 				}),
@@ -1158,7 +1168,11 @@ const onlyDeployment = async (mounts: ReadonlyArray<Mount<Env>>, deviceClaim?: s
 		mounts,
 	);
 
-	const token = (audience: string, jkt?: string, claims: Readonly<JWTPayload> = {}) =>
+	const token = (
+		audience: string | Array<string>,
+		jkt?: string,
+		claims: Readonly<JWTPayload> = {},
+	) =>
 		new SignJWT({
 			workspace: "acme",
 			name: "Ada",
@@ -1270,6 +1284,40 @@ describe("a credential for one mount alone", () => {
 		expect(inFixture.status).toBe(200);
 		expect(asked.at(-1)).not.toHaveProperty("only");
 		expect(asked.at(-1)).not.toHaveProperty("device");
+	});
+
+	it("is for its mount alone whatever else it is for, in any order, and refused where it is for two mounts", async () => {
+		const { mount, asked } = fixture();
+		const other = { ...fixture().mount, name: "other", paths: ["/other/*"] };
+		const { edge, token } = await onlyDeployment([mount, other]);
+		const device = await createDpopKey();
+
+		const answered = async (audience: Array<string>, url: string) => {
+			const credential = await token(audience, device.jkt);
+			const proven = await asDpop(device, credential, "GET", url);
+
+			return (await fetchEdge(url, { headers: proven }, edge)).status;
+		};
+
+		for (const audience of [
+			[AUDIENCE, FIXTURE_ONLY],
+			[FIXTURE_ONLY, AUDIENCE],
+			[FIXTURE_ONLY, FIXTURE_ALSO],
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each is sent once the one before it was answered, so a failure names the audiences it was for
+			const statuses = [await answered(audience, `${BASE}/whoami`), await answered(audience, AT)];
+
+			expect(statuses, audience.join(" ")).toEqual([401, 200]);
+		}
+
+		expect(asked.map(({ only }) => only)).toEqual(["fixture", "fixture", "fixture"]);
+
+		for (const url of [`${BASE}/whoami`, AT, `${ORIGIN}/other/hello`]) {
+			// oxlint-disable-next-line no-await-in-loop -- each is sent once the one before it was answered, so a failure names the path it was for
+			expect(await answered([FIXTURE_ONLY, OTHER_ONLY], url), url).toBe(401);
+		}
+
+		expect(asked).toHaveLength(3);
 	});
 
 	it("is its device by the claim the deployment names, and refused without one there", async () => {

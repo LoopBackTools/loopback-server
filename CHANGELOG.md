@@ -9,9 +9,9 @@
 - **A mount may say more about whom it serves.** `Mount.offers` lists its tools and skills to some of those it
   serves alone, `Mount.unserved` answers those it doesn't with a 404 in its own words, and `Mount.cors` names
   headers a browser may send or read that the edge doesn't write itself.
-- **A login's token may be good for one mount alone,** for one device of a person's. `jwtGate` takes `only`,
-  which reads the mount from the token's claims, and `deviceClaim`, which names the claim that says which
-  device it is. Such a token is let in only as DPoP and only at that mount's paths; the inbox's API, its event
+- **A login's token may be good for one mount alone,** for one device of a person's. `jwtGate` takes
+  `mountAudiences`, the audiences whose tokens are for one mount alone, each with the mount's name, and
+  `deviceClaim`, which names the claim that says which device it is. Such a token is let in only as DPoP and only at that mount's paths; the inbox's API, its event
   socket and `/mcp` refuse it. `Admitted` says both, as `only` and `device`. Without the options every token is
   read as before.
 

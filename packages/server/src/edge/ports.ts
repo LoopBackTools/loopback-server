@@ -73,7 +73,7 @@ export interface Admitted {
 	 * audience alone: every other path of the edge's, the inbox's API, its event socket and `/mcp`
 	 * among them, answers it as a credential that has run out (`authenticate`). Absent, it is good for
 	 * everything the gate lets it in to. Only a JWT gate says it, where it is told how
-	 * (`JwtGateOptions.only`).
+	 * (`JwtGateOptions.mountAudiences`).
 	 */
 	readonly only?: string;
 	/**
