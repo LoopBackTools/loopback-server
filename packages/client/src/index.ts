@@ -25,7 +25,12 @@ export type {
 	Target,
 } from "@loopbacktools/contract/room";
 
-export { MAX_EDIT_INSERT_BYTES, MAX_FRAME_BYTES, PALETTE_SIZE } from "@loopbacktools/contract/room";
+export {
+	MAX_EDIT_INSERT_BYTES,
+	MAX_FRAME_BYTES,
+	MAX_WORDS,
+	PALETTE_SIZE,
+} from "@loopbacktools/contract/room";
 
 // What a diagram's text gives a front end, as the core measures and tells it.
 export type {

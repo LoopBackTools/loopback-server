@@ -30,6 +30,7 @@ import {
 	MAX_ASK_BYTES,
 	MAX_EDIT_INSERT_BYTES,
 	MAX_FRAME_BYTES,
+	MAX_WORDS,
 	PALETTE_SIZE,
 	splitWords,
 	withoutPositions,
@@ -1097,7 +1098,9 @@ describe("what a diagram's canvas imports through the client", () => {
 
 		expect(exported.every((one) => Predicate.isFunction(one))).toBe(true);
 		expect(MAX_ASK_BYTES).toBe(256 * 1024);
-		expect([MAX_FRAME_BYTES, MAX_EDIT_INSERT_BYTES, PALETTE_SIZE]).toEqual([65_536, 32_768, 8]);
+		expect([MAX_FRAME_BYTES, MAX_EDIT_INSERT_BYTES, MAX_WORDS, PALETTE_SIZE]).toEqual([
+			65_536, 32_768, 140, 8,
+		]);
 		expect(bytesOf("é")).toBe(4);
 	});
 

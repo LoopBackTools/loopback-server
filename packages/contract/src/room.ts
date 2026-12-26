@@ -23,7 +23,7 @@ export interface Change {
 export const PALETTE_SIZE = 8;
 
 /** The most a pointer's `saying` or an edit's `says` may hold, in characters. */
-const MAX_WORDS = 140;
+export const MAX_WORDS = 140;
 
 /** The most targets one selection may name. */
 const MAX_TARGETS = 200;
