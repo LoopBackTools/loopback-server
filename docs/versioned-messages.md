@@ -261,9 +261,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   about three seconds in all, on stubs made with `retry: { maxRetries: 0 }` (`storeCalls`). Every
   other is the platform's, which never runs one twice. An agent's wait is ours too, for about two
   minutes, its caller told before each try (`replyTo`), and so is one on a Messages board, for as
-  long as its call is held (`holdWait`). We can't leave the first kind to it as well: a call whose connection broke while the space was at work on
-  it isn't sent again, and the error is the one of a call that never arrived, `retryable` and
-  nothing else.
+  long as its call is held (`holdWait`). We can't leave the first kind to it as well: a call whose
+  connection broke while the space was at work on it isn't sent again, and the error is the one of a
+  call that never arrived, `retryable` and nothing else.
 - **One rule for every product's stores.** How a store meets newer code, and how every call to one
   is made, is one module, `@loopbacktools/server/restart` (`buildOf`, `restarter`, `Outdated`,
   `OUTDATED_RETRY`, `isRestart`, `storeCalls`), which the inbox's stores and Messages' boards and

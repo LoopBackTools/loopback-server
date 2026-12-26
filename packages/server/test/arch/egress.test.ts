@@ -82,7 +82,7 @@ describe("the core's bundle", () => {
 
 	// What the core does that looks like one and isn't, each read by the scan above and let be.
 	it("asks its stores by their stubs' fetch, declares its own fetch, reads its sockets' state and lets Effect ask for async_hooks", () => {
-		expect(entry.code).toMatch(/\.stub\(\)\.fetch\(named\(handed\)\)/);
+		expect(entry.code).toMatch(/\.stub\(options\)\.fetch\(named\(handed\)\)/);
 		expect(entry.code).toMatch(/^\tasync fetch\(request\) \{$/m);
 		expect(entry.code).toContain("WebSocket.READY_STATE_OPEN");
 		expect(entry.code).toContain('getBuiltinModule?.("node:async_hooks")');

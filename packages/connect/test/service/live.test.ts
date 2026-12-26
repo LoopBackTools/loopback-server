@@ -677,7 +677,7 @@ describe("whether a Mac can be reached", () => {
 		const made = askedAt(ada.store);
 		comesLate(ada.store, 50_000);
 		const late = listen(await openedBy(ada, device, { signed: made, taken: made }, "late"));
-		late.socket.close(1001, "This end stopped waiting.");
+		late.socket.close(1000, "Opened too late.");
 		moveOn(ada.store, 27_000);
 		expect(await macIn(ada, device.id)).toMatchObject({ presence: "offline" });
 	});

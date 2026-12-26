@@ -1905,7 +1905,7 @@ describe("an ask's audience", () => {
 
 		await keptThrough(seen, outage);
 		// Each call tried as the store client tries any: an overload once, the others until spent.
-		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 7, 7][at % 3]));
+		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 6, 6][at % 3]));
 	});
 
 	it("drops nothing while the workspace's store lets each call's time run out, however long, and relays every queued ask once it answers", async () => {
