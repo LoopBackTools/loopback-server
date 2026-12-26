@@ -287,7 +287,10 @@ export class StoreFailed extends Data.TaggedError("StoreFailed") {
 	override readonly message = StoreFailed[SafeMessage];
 }
 
-const { answer } = storeCalls(RESTART_REASON, (cause) => new StoreUnanswered({ cause }));
+const { answer, open, read } = storeCalls(
+	RESTART_REASON,
+	(cause) => new StoreUnanswered({ cause }),
+);
 
 const exitOf = <A, C extends ProblemCode>(
 	answered: Answer<A, C>,
@@ -304,6 +307,15 @@ const exitOf = <A, C extends ProblemCode>(
 		? Exit.die(new StoreFailed())
 		: Exit.fail(new Refusal<C>(answered.refused));
 };
+
+/** What a store answered a dial with: the socket it opened, or else why it opened none, as JSON. */
+const answeredBy = (response: Response): Effect.Effect<Answer<Response, DialRefuses>> =>
+	response.webSocket === null
+		? Effect.tryPromise({
+				try: async () => response.json<Answer<Response, DialRefuses>>(),
+				catch: (cause) => new StoreUnanswered({ cause }),
+			}).pipe(Effect.orDie)
+		: Effect.succeed({ value: response });
 
 /** A store that never answered is asked again later, by whoever called. */
 const later = <A, E>(call: Effect.Effect<A, E>) =>
@@ -332,10 +344,8 @@ export const storeOf = (
 	const ask = <A, C extends ProblemCode>(
 		send: (store: StoreStub) => Promise<Answer<A, C>>,
 		safeTwice: boolean,
-		/** In place of what `storeCalls` has the stub made with. */
-		instead?: StubOptions,
 	): Effect.Effect<A, Refusal<C | "retry_later">> =>
-		later(answer(async (options) => send(stub(instead ?? options)), safeTwice, exitOf<A, C>));
+		later(answer(async (options) => send(stub(options)), safeTwice, exitOf<A, C>));
 
 	return {
 		devices: (by: BySignIn, may: May) =>
@@ -367,49 +377,29 @@ export const storeOf = (
 			ask(async (store) => store.endSignIn(signIn, goodFor, calling), true),
 		stop: (saidAt: number) => ask(async (store) => store.stop(saidAt, calling), true),
 		lift: (saidAt: number) => ask(async (store) => store.lift(saidAt, calling), true),
-		/** Opens a WebSocket. One that opens after its caller stopped waiting is hung up on at once. */
-		dial: (dial: Dial) =>
-			Effect.suspend(() => {
-				let isLate = false;
-				let opening: Promise<unknown> = Promise.resolve();
-
-				const open = async (store: StoreStub): Promise<Answer<Response, DialRefuses>> => {
-					const response = await store.fetch(
-						new Request("https://store/", {
-							headers: {
-								Upgrade: "websocket",
-								[DIAL_HEADER]: Schema.encodeSync(Dialling)({ dial, calling }),
-							},
-						}),
-					);
-
-					if (isLate) {
-						// Nobody is at this end of it, and the store would take the Mac for connected.
-						response.webSocket?.accept();
-						response.webSocket?.close(1001, "This end stopped waiting.");
-					}
-
-					return response.webSocket === null ? response.json() : { value: response };
-				};
-
-				return ask(
-					async (store) => {
-						const opened = open(store);
-						opening = opened;
-
-						return opened;
-					},
-					false,
-					DIALLING,
-				).pipe(
-					Effect.onInterrupt(() =>
-						Effect.sync(() => {
-							isLate = true;
-							seeOut(Promise.allSettled([opening]));
-						}),
-					),
-				);
-			}),
+		/**
+		 * Opens a WebSocket. One that opens after its caller stopped waiting is let go of at once
+		 * (`openSocket`), or the store would take the Mac for connected.
+		 */
+		dial: (dial: Dial): Effect.Effect<Response, Refusal<DialRefuses | "retry_later">> =>
+			later(
+				read(
+					open(
+						async () =>
+							stub(DIALLING).fetch(
+								new Request("https://store/", {
+									headers: {
+										Upgrade: "websocket",
+										[DIAL_HEADER]: Schema.encodeSync(Dialling)({ dial, calling }),
+									},
+								}),
+							),
+						false,
+						seeOut,
+					).pipe(Effect.flatMap(answeredBy)),
+					exitOf<Response, DialRefuses>,
+				),
+			),
 	};
 };
 

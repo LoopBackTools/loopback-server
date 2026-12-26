@@ -144,9 +144,9 @@ class Stores extends Context.Service<
  * board on a fresh stub each time it runs, made with the options it is handed.
  */
 export const boardSocket = (
-	send: (options: StubOptions) => Promise<Response>,
+	send: (options: StubOptions | undefined) => Promise<Response>,
 ): Effect.Effect<Response> =>
-	open(send, waitUntil).pipe(
+	open(send, true, waitUntil).pipe(
 		Effect.flatMap((answer) =>
 			answer.status === RESTARTING_STATUS
 				? Effect.andThen(

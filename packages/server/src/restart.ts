@@ -276,7 +276,7 @@ export const openSocket = <E>(
  * is what such a store aborts with as it restarts onto newer code (`restartReason`), and `unanswered`
  * makes the defect a call it never answered dies with, from what the platform last rejected it with,
  * or the `Outdated` a store went on refusing it with: the server's `SpaceUnreachable`, Messages'
- * `StoreUnanswered`. Every call to every store is made by these three, so each retries the same
+ * `StoreUnanswered`. Every call to every store is made by these, so each retries the same
  * refusals, within the same bound.
  *
  * - `reach` sends one call. `send` must reach the store on a fresh stub each time it runs, since
@@ -300,7 +300,9 @@ export const openSocket = <E>(
  *   as `Outdated`, from newer code than its own, ran nothing, so it is made again, whatever it is,
  *   until the store is on the new code (`OUTDATED_RETRY`); one it still refuses so once the tries are
  *   spent was never answered on its merits, and is the defect too.
- * - `open` opens a socket, as `reach` sends a call that is safe to run twice, each try given up after
+ * - `read` is what `answer` does with what `reach` brought, for a call sent another way: as `reached`
+ *   sends it, it is read with `decode`, and made again while the store refuses it as `Outdated`.
+ * - `open` opens a socket, as `reach` sends a call, each try given up after
  *   `OPENS_WITHIN_MS` (`openSocket`). One given up isn't tried again: the store is there and doesn't
  *   answer, and whoever follows it by a socket opens it again itself. `keep` closes one that opens later.
  */
@@ -329,24 +331,24 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 		);
 
 	const open = (
-		send: (options: StubOptions) => Promise<Response>,
+		send: (options: StubOptions | undefined) => Promise<Response>,
+		safeTwice: boolean,
 		keep: Keep,
 	): Effect.Effect<Response> =>
 		tried(
 			openSocket(
-				() => send(OURS_ALONE),
+				() => send(safeTwice ? OURS_ALONE : undefined),
 				(cause) => new Refused({ cause }),
 				keep,
 			),
-			true,
+			safeTwice,
 		);
 
-	const answer = <J, A, E>(
-		send: (options: StubOptions | undefined) => Promise<J>,
-		safeTwice: boolean,
+	const read = <J, A, E>(
+		reached: Effect.Effect<J>,
 		decode: (answered: J) => Exit.Exit<A, E | Outdated>,
 	) =>
-		reach(send, safeTwice).pipe(
+		reached.pipe(
 			Effect.flatMap(decode),
 			Effect.retry(OUTDATED_RETRY),
 			Effect.catchIf(
@@ -356,5 +358,11 @@ export const storeCalls = (reason: string, unanswered: (cause: unknown) => Error
 			),
 		);
 
-	return { reach, open, answer };
+	const answer = <J, A, E>(
+		send: (options: StubOptions | undefined) => Promise<J>,
+		safeTwice: boolean,
+		decode: (answered: J) => Exit.Exit<A, E | Outdated>,
+	) => read(reach(send, safeTwice), decode);
+
+	return { reach, open, read, answer };
 };

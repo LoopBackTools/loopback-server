@@ -256,7 +256,7 @@ const spaces = storeCalls(RESTART_REASON, (cause) => new SpaceUnreachable({ caus
  */
 export const callSpace = spaces.reach;
 
-/** Opens a socket to a space, as `callSpace` sends a call that is safe to run twice (`storeCalls`). */
+/** Opens a socket to a space, as `callSpace` sends a call (`storeCalls`). */
 export const openSpace = spaces.open;
 
 /**

@@ -399,7 +399,11 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					url.searchParams.set("ticket", secret);
 					const handed = new Request(url, { method: request.method, headers: upgradeOf(request) });
 
-					return yield* openSpace((options) => found.stub(options).fetch(named(handed)), keep);
+					return yield* openSpace(
+						(options) => found.stub(options).fetch(named(handed)),
+						true,
+						keep,
+					);
 				}),
 				// Tried once: a wait that can't open is opened again by its call (`replyTo`), or its task is
 				// looked at again, so the platform tries none of its own.

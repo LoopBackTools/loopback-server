@@ -127,7 +127,7 @@ describe("a Mac's connection, where what it waits for doesn't answer", () => {
 		expect(waitUntil).toHaveBeenCalledTimes(1);
 		open();
 		await waitOnExecutionContext(context);
-		expect(await closed).toBe(1001);
+		expect(await closed).toBe(1000);
 	});
 
 	it("is handed over where its store opens it in time, and left open", async () => {

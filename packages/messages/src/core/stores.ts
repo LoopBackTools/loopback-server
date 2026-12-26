@@ -87,7 +87,7 @@ const calls = storeCalls(RESTART_REASON, unanswered);
  */
 export const reach = calls.reach;
 
-/** Opens a socket to a store, as `reach` makes a call that is safe to run twice (`storeCalls`). */
+/** Opens a socket to a store, as `reach` makes a call (`storeCalls`). */
 export const open = calls.open;
 
 /**
