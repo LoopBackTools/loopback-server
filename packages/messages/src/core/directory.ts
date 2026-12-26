@@ -1,10 +1,10 @@
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-do";
 import { log, loggerLayer } from "@loopbacktools/server/log";
-import { buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
-import type { Calling } from "@loopbacktools/server/restart";
+import { buildOf, isOlder, Outdated, restarter } from "@loopbacktools/server/restart";
+import type { Calling, Running } from "@loopbacktools/server/restart";
 import { StoreRuntime } from "@loopbacktools/server/runtime";
 import { DurableObject } from "cloudflare:workers";
-import { Clock, Effect, Exit, Layer, ManagedRuntime, Schema } from "effect";
+import { Clock, Effect, Exit, Layer, ManagedRuntime, Option, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 import { Boards, REVISION } from "../contract/schema.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
@@ -26,7 +26,12 @@ import { keepEach, KeepWordsArguments, KeptWord, PauseWords } from "./pause-word
  *
  * It marks a person's removal while it is under way, so no board takes a name for them meanwhile,
  * and lets the mark go once every board has removed them, so someone who joins again by the same id
- * starts afresh.
+ * starts afresh. It keeps the number of each person's last removal, by the workspace's store's own
+ * rule (`PeopleStore.beginRemoval` in packages/server/src/core/space/groups-store.ts): a removal
+ * begins only with a number above it, or goes on where that very one is under way, and any other is
+ * late and changes nothing. It is all the directory keeps of someone who left, until the workspace is
+ * erased. A board notes it with each person it lets in, and a removal takes nothing there of someone
+ * let in with its number or a higher.
  *
  * It keeps the host's last word on each person, paused or carrying on (`PauseWords`), which its boards
  * carry copies of: the core hands each word on to the boards known as it is kept (`keepWords`), and a
@@ -94,6 +99,23 @@ export const MIGRATIONS = {
 		yield* sql`DROP TABLE cancelled_calls`;
 		yield* sql`DROP TABLE waiting_calls`;
 	}),
+	"0006_removal_numbers": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// The number of each person's last removal, begun or done: kept once they are gone, so a run of
+		// it that comes late is known by it.
+		yield* sql`CREATE TABLE last_removals (person TEXT PRIMARY KEY, removal INTEGER NOT NULL)`;
+		// One row: the last number the directory gave a removal whose host names none, and how many
+		// removals it has begun, which places each among the others in the order they began.
+		yield* sql`
+			CREATE TABLE removal_counts (
+				id INTEGER PRIMARY KEY CHECK (id = 1), given INTEGER NOT NULL, begun INTEGER NOT NULL
+			)
+		`;
+		yield* sql`INSERT INTO removal_counts (id, given, begun) VALUES (1, 0, 0)`;
+		// A removal's place in that order: none for one begun on code before this, now or after a
+		// rollback, which takes one as it is next run.
+		yield* sql`ALTER TABLE removals ADD COLUMN place INTEGER`;
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest the directory recorded. */
@@ -102,12 +124,49 @@ const migrations = SqliteMigrator.layer({ loader: Migrator.fromRecord(MIGRATIONS
 /** What every one of the directory's calls runs with. */
 type DirectoryServices = SqlClient.SqlClient | Transactions | PauseWords;
 
+/** The number of the person's last removal, begun or done: 0 for someone never removed. */
+const lastOf = Effect.fn("Directory.lastOf")(function* (person: string) {
+	const sql = yield* SqlClient.SqlClient;
+
+	const [last] = yield* sql<{ readonly removal: number }>`
+		SELECT removal FROM last_removals WHERE person = ${person}
+	`.pipe(stored);
+
+	return last?.removal ?? 0;
+});
+
+/** The mark of the person's removal while it is under way, with its place, none for older code's. */
+const markOf = Effect.fn("Directory.markOf")(function* (person: string) {
+	const sql = yield* SqlClient.SqlClient;
+
+	const [mark] = yield* sql<{ readonly place: number | null }>`
+		SELECT place FROM removals WHERE person = ${person}
+	`.pipe(stored);
+
+	return Option.fromUndefinedOr(mark);
+});
+
+/** The highest number of anyone's removal, given or begun, 0 for none, and how many have begun. */
+const counts = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient;
+
+	const [row] = yield* sql<{ readonly highest: number; readonly begun: number }>`
+		SELECT MAX(given, COALESCE((SELECT MAX(removal) FROM last_removals), 0)) AS highest, begun
+		FROM removal_counts
+	`.pipe(stored);
+
+	return row ?? { highest: 0, begun: 0 };
+});
+
 /**
  * The board `board` may hold something of the person `person`'s from now on: the directory knows it
  * from now on, unless the person's removal is under way, which it answers by refusing it, knowing
- * nothing new; and the host's last word on the person, for the board to keep its copy of: none where
- * the host never said one. Both are of one moment, so a board is either known when a word is kept,
- * and told it then (`keepWords`), or hears it here.
+ * nothing new; the host's last word on the person, for the board to keep its copy of: none where
+ * the host never said one; the number of the person's last removal, 0 for someone never removed, for
+ * the board to note with them; and how many removals the directory had begun, anyone's, so the board
+ * can tell a call let before a removal that has reached it since (`People.letIn`). All are of one
+ * moment, so a board is either known when a word is kept, and told it then (`keepWords`), or hears it
+ * here.
  */
 const reachedWith = Effect.fn("Directory.reachedWith")(function* (board: string, person: string) {
 	const sql = yield* SqlClient.SqlClient;
@@ -115,17 +174,17 @@ const reachedWith = Effect.fn("Directory.reachedWith")(function* (board: string,
 	return yield* transaction(
 		Effect.gen(function* () {
 			const word = yield* (yield* PauseWords).of(person);
-			const removing = yield* sql`SELECT 1 FROM removals WHERE person = ${person}`.pipe(stored);
+			const told = { word, removal: yield* lastOf(person), begun: (yield* counts).begun };
 
-			if (removing.length > 0) {
-				return { reached: false, word };
+			if (Option.isSome(yield* markOf(person))) {
+				return { reached: false, ...told };
 			}
 
 			yield* sql`INSERT INTO boards (name) VALUES (${board}) ON CONFLICT (name) DO NOTHING`.pipe(
 				stored,
 			);
 
-			return { reached: true, word };
+			return { reached: true, ...told };
 		}),
 	);
 });
@@ -182,36 +241,98 @@ const known = Effect.fn("Directory.known")(function* () {
 });
 
 /**
- * Marks the person `person`'s removal from the workspace as under way, unless it is already, and
- * answers every board the directory knows, for the core to remove them from.
+ * The number a removal of the person goes by when its host names none: that of the one under way,
+ * which it joins, or else the next above every number the directory holds, written down as it is given,
+ * so none is given twice. It is asked for in a call of its own, before the one that begins the removal,
+ * as the workspace's store is asked (`PeopleStore.removalOf`): that one is made again when its answer is
+ * lost, and is known by its number if it lands late.
  */
-const beginRemoval = Effect.fn("Directory.beginRemoval")(function* (person: string) {
+const removalOf = Effect.fn("Directory.removalOf")(function* (person: string) {
 	const sql = yield* SqlClient.SqlClient;
 
 	return yield* transaction(
 		Effect.gen(function* () {
-			yield* sql`
-				INSERT INTO removals (person, begun_at) VALUES (${person}, ${yield* Clock.currentTimeMillis})
-				ON CONFLICT (person) DO NOTHING
-			`.pipe(stored);
+			const last = yield* lastOf(person);
 
-			return yield* known();
+			// One begun on code before the numbers has none to join.
+			if (last > 0 && Option.isSome(yield* markOf(person))) {
+				return last;
+			}
+
+			const next = (yield* counts).highest + 1;
+			yield* sql`UPDATE removal_counts SET given = ${next}`.pipe(stored);
+
+			return next;
 		}),
 	);
 });
 
 /**
- * Lets the mark of the person `person`'s removal go, and the host's word on them, once every board has
- * removed them.
+ * Marks the person `person`'s removal numbered `removal` as under way, and answers every board the
+ * directory knows, for the core to remove them from, and the removal's place among those begun, for
+ * each board to know what was let before it. It begins only with a number above their last removal's,
+ * or goes on, in its place, where that very one is under way; one under way with a lower number, or
+ * begun on code before the numbers, it takes over, in a place of its own. Any other is late, and
+ * changes nothing: it is over, and they may be back. `late` is then the highest number the directory
+ * holds of anyone's removal, and null for one that isn't.
  */
-const endRemoval = Effect.fn("Directory.endRemoval")(function* (person: string) {
+const beginRemoval = Effect.fn("Directory.beginRemoval")(function* (
+	person: string,
+	removal: number,
+) {
 	const sql = yield* SqlClient.SqlClient;
 
-	yield* transaction(
-		Effect.andThen(
-			sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored),
-			Effect.flatMap(PauseWords, (words) => words.forget(person)),
-		),
+	return yield* transaction(
+		Effect.gen(function* () {
+			const last = yield* lastOf(person);
+			const mark = yield* markOf(person);
+			const { highest, begun } = yield* counts;
+
+			if (removal < last || (removal === last && Option.isNone(mark))) {
+				return { late: highest, boards: [], place: begun };
+			}
+
+			const held = Option.getOrUndefined(mark)?.place ?? null;
+			const place = removal === last && held !== null ? held : begun + 1;
+
+			yield* sql`
+				INSERT INTO removals (person, begun_at, place)
+				VALUES (${person}, ${yield* Clock.currentTimeMillis}, ${place})
+				ON CONFLICT (person) DO UPDATE SET place = excluded.place
+			`.pipe(stored);
+			yield* sql`
+				INSERT INTO last_removals (person, removal) VALUES (${person}, ${removal})
+				ON CONFLICT (person) DO UPDATE SET removal = excluded.removal
+			`.pipe(stored);
+			yield* sql`UPDATE removal_counts SET begun = MAX(begun, ${place})`.pipe(stored);
+
+			return { late: null, boards: yield* known(), place };
+		}),
+	);
+});
+
+/**
+ * Lets the mark of the person `person`'s removal numbered `removal` go, and the host's word on them,
+ * once every board has removed them, and answers null. One a later removal has overtaken is late, and
+ * lets nothing go: it answers the highest number the directory holds. One ended already, by another
+ * run of it, changes nothing, so a word the host has said since they came back stays.
+ */
+const endRemoval = Effect.fn("Directory.endRemoval")(function* (person: string, removal: number) {
+	const sql = yield* SqlClient.SqlClient;
+
+	return yield* transaction(
+		Effect.gen(function* () {
+			if ((yield* lastOf(person)) !== removal) {
+				return (yield* counts).highest;
+			}
+
+			if (Option.isSome(yield* markOf(person))) {
+				yield* sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored);
+				yield* (yield* PauseWords).forget(person);
+			}
+
+			return null;
+		}),
 	);
 });
 
@@ -225,8 +346,8 @@ const BoardNames = Schema.Array(Schema.String);
  */
 const DIRECTORY_ARGUMENTS = {
 	/**
-	 * The board may hold something of the person's from now on, answered with the host's last word on
-	 * the person (`reachedWith`).
+	 * The board may hold something of the person's from now on, answered with what it keeps of them
+	 * (`reachedWith`).
 	 */
 	reachedWith: Schema.Struct({ board: Schema.String, person: Schema.String }),
 	/** The host's words on people, to keep: the boards to hand them on to (`keepWords`). */
@@ -237,10 +358,12 @@ const DIRECTORY_ARGUMENTS = {
 	boards: Schema.Undefined,
 	/** Every board the directory knows, for the core to erase (`known`). */
 	known: Schema.Undefined,
+	/** The number a removal goes by whose host names none (`removalOf`). */
+	removalOf: Schema.Struct({ person: Schema.String }),
 	/** The person's removal is under way: the boards to remove them from (`beginRemoval`). */
-	beginRemoval: Schema.Struct({ person: Schema.String }),
+	beginRemoval: Schema.Struct({ person: Schema.String, removal: Schema.Int }),
 	/** The person's removal is done (`endRemoval`). */
-	endRemoval: Schema.Struct({ person: Schema.String }),
+	endRemoval: Schema.Struct({ person: Schema.String, removal: Schema.Int }),
 };
 
 /** Everything the directory serves through its `call`, by name. */
@@ -255,30 +378,42 @@ export type DirectoryArguments<O extends DirectoryOperation> =
  * stores.ts).
  */
 export const DIRECTORY_ANSWERS = {
-	reachedWith: Schema.Struct({ reached: Schema.Boolean, word: Schema.NullOr(KeptWord) }),
+	reachedWith: Schema.Struct({
+		reached: Schema.Boolean,
+		word: Schema.NullOr(KeptWord),
+		removal: Schema.Int,
+		begun: Schema.Int,
+	}),
 	keepWords: BoardNames,
 	opened: Schema.Null,
 	boards: Boards,
 	known: BoardNames,
-	beginRemoval: BoardNames,
-	endRemoval: Schema.Null,
+	removalOf: Schema.Int,
+	beginRemoval: Schema.Struct({
+		late: Schema.NullOr(Schema.Int),
+		boards: BoardNames,
+		place: Schema.Int,
+	}),
+	endRemoval: Schema.NullOr(Schema.Int),
 } satisfies Record<DirectoryOperation, Schema.Decoder<Schema.Json>>;
 
 /**
  * Runs `operation` on `args`, read by its own schema first (`argumentsOf`), answering JSON: what an
  * operation that answers nothing did is answered as `null`. An operation the directory doesn't serve,
- * or arguments it can't read, die, running nothing.
+ * or arguments it can't read, die, running nothing; those of a caller on older code (`older`) are
+ * refused as `Outdated` (`argumentsOf`).
  */
 const operate = (
 	operation: DirectoryOperation,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a call's arguments cross the binding as they came, for the operation's own schema to decode
 	args: unknown,
-): Effect.Effect<Schema.Json, never, DirectoryServices> => {
+	older: boolean,
+): Effect.Effect<Schema.Json, Outdated, DirectoryServices> => {
 	/** Runs `run` on the arguments `schema` reads. */
 	const served = <A>(
 		schema: Schema.Codec<A, unknown>,
 		run: (input: A) => Effect.Effect<Schema.Json, never, DirectoryServices>,
-	) => Effect.flatMap(argumentsOf(`Directory.${operation}`, schema, args), run);
+	) => Effect.flatMap(argumentsOf(`Directory.${operation}`, schema, args, older), run);
 
 	switch (operation) {
 		case "reachedWith": {
@@ -305,13 +440,19 @@ const operate = (
 			return served(DIRECTORY_ARGUMENTS.known, () => known());
 		}
 
+		case "removalOf": {
+			return served(DIRECTORY_ARGUMENTS.removalOf, ({ person }) => removalOf(person));
+		}
+
 		case "beginRemoval": {
-			return served(DIRECTORY_ARGUMENTS.beginRemoval, ({ person }) => beginRemoval(person));
+			return served(DIRECTORY_ARGUMENTS.beginRemoval, ({ person, removal }) =>
+				beginRemoval(person, removal),
+			);
 		}
 
 		case "endRemoval": {
-			return served(DIRECTORY_ARGUMENTS.endRemoval, ({ person }) =>
-				Effect.as(endRemoval(person), null),
+			return served(DIRECTORY_ARGUMENTS.endRemoval, ({ person, removal }) =>
+				endRemoval(person, removal),
 			);
 		}
 
@@ -337,15 +478,17 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 	 */
 	readonly #outdatedFor: (caller: Calling | undefined) => boolean;
 
+	/** The code the directory runs, by which it tells a caller on older code (`isOlder`). */
+	readonly #own: Running;
+
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown) {
 		// SAFETY: the env is the one the platform hands this class, which DurableObject keeps as it
 		// came; the directory reads only its build of it (`buildOf`).
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: DurableObject types its env as the Cloudflare.Env a deployment's subclass reads, and taking it so would change the published directory's type
 		super(ctx, env as never);
-		this.#outdatedFor = restarter({ revision: REVISION, build: buildOf(env) }, () =>
-			this.ctx.abort(RESTART_REASON),
-		);
+		this.#own = { revision: REVISION, build: buildOf(env) };
+		this.#outdatedFor = restarter(this.#own, () => this.ctx.abort(RESTART_REASON));
 
 		// Built, migrations included, before the object takes any call.
 		this.#runtime = new StoreRuntime(
@@ -388,7 +531,9 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 			return encodeExit(Exit.fail(new Outdated()));
 		}
 
-		return encodeExit(await running.runPromiseExit(operate(operation, args)));
+		return encodeExit(
+			await running.runPromiseExit(operate(operation, args, isOlder(envelope, this.#own))),
+		);
 	}
 
 	/**

@@ -45,7 +45,11 @@ type HostPositions = {
 	>;
 };
 
-const positions0114: HostPositions = { erase: true, removePerson: true, ready: true };
+/**
+ * The older core reads `rpc` where a removal's number now stands, as its third argument: it reads an
+ * object there as no revision, so it removes them by no number, as for a caller that names none.
+ */
+const positions0114: HostPositions = { erase: true, removePerson: 2, ready: true };
 
 // @ts-expect-error The new call stops at two arguments, so `rpc` lands where the older core reads a revision.
 const lands: Positions<[string, number], [string, number, number]> = true;

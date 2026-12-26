@@ -5,13 +5,7 @@ import { WaitInput } from "../../contract/schema.ts";
 import { checkHolder } from "../../domain/claims.ts";
 import { reasonsAt } from "../../domain/recipients.ts";
 import { CursorAhead, NameNotHeld } from "../../domain/errors.ts";
-import {
-	CATCH_UP_CHUNK,
-	READ_PAGE,
-	REMOVED_KEEP_MS,
-	sweptAt,
-	WAIT_TASK_KEEP_MS,
-} from "../../domain/limits.ts";
+import { CATCH_UP_CHUNK, READ_PAGE, sweptAt, WAIT_TASK_KEEP_MS } from "../../domain/limits.ts";
 import { EVENTS } from "../../log/index.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
@@ -35,6 +29,7 @@ import {
 	WriteRate,
 } from "./names.ts";
 import type { TokenHash } from "./names.ts";
+import { People } from "./people.ts";
 import { newReceipt, Owed } from "./owed.ts";
 import type { Form, Formed, Holding, How, Marked, Shown } from "./owed.ts";
 import { noWakes, Recipients, Wakes } from "./projection.ts";
@@ -1041,7 +1036,9 @@ export const startWait = Effect.fn("Board.startWait")(function* (input: typeof W
 	const { person, reads } = yield* Caller;
 	const rate = yield* WriteRate;
 
-	if (!(yield* (yield* Listing).reachedWith(person.id)).reached) {
+	const { reached, removal, begun } = yield* (yield* Listing).reachedWith(person.id);
+
+	if (!reached) {
 		return yield* new NameNotHeld();
 	}
 
@@ -1059,9 +1056,8 @@ export const startWait = Effect.fn("Board.startWait")(function* (input: typeof W
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis;
 
-			if (yield* (yield* Names).removedAfter(person.id, now - REMOVED_KEEP_MS)) {
-				return yield* new NameNotHeld();
-			}
+			// Before anything else is written: a removal that reached the board since stops it.
+			yield* (yield* People).letIn(person.id, { removal, begun });
 
 			const { waitFor, holding } = yield* waitOf(input, label, held);
 			let acked: { readonly known: boolean } | undefined;

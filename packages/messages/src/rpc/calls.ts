@@ -31,7 +31,7 @@ import type { MessagesCoreRpc } from "./wire.ts";
  */
 export const MESSAGES_HOST_ARITY = {
 	erase: 1,
-	removePerson: 2,
+	removePerson: 3,
 	pause: 3,
 	ready: 1,
 } as const satisfies {

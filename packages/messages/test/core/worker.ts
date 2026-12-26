@@ -195,7 +195,8 @@ const workspaceNamed = (name: string | undefined): string | undefined => {
  * which board it waits on, and after the directory answers whether its call was cancelled: the two
  * steps a cancel can come between. And, as a board tells it of itself, after it answers that the
  * board may hold something of a person's, and before it keeps that the board opened: so a test holds
- * a board's call to its directory in flight, as a slow directory would.
+ * a board's call to its directory in flight, as a slow directory would. And after it marked a person's
+ * removal as begun, so a test holds a run of it that knows its boards and has reached none.
  */
 export class Directory extends CoreDirectory {
 	override async call(
@@ -233,6 +234,7 @@ const BEFORE: Partial<Record<DirectoryOperation, Moment>> = {
 /** The moment a test may land at after each of the directory's operations, where it has one. */
 const AFTER: Partial<Record<DirectoryOperation, Moment>> = {
 	reachedWith: "after reached",
+	beginRemoval: "after begun",
 };
 
 /**

@@ -13,7 +13,18 @@ import { buildOf, OURS_ALONE, Outdated, OUTDATED_RETRY } from "@loopbacktools/se
 import type { StubOptions } from "@loopbacktools/server/restart";
 import { LOCATION_RULE, locationOf } from "@loopbacktools/server/runtime";
 import { waitUntil, WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Context, Data, Effect, Exit, ManagedRuntime, Option, Result, Schema } from "effect";
+import {
+	Cause,
+	Context,
+	Data,
+	Effect,
+	Exit,
+	ManagedRuntime,
+	Option,
+	Predicate,
+	Result,
+	Schema,
+} from "effect";
 import type {
 	ClaimInput,
 	Person,
@@ -39,7 +50,7 @@ import {
 	Released as ReleasedR1,
 	ThreadClaimed as ThreadClaimedR1,
 } from "../contract/generated/schemas.r1.gen.ts";
-import { NameNotHeld } from "../domain/errors.ts";
+import { NameNotHeld, RemovalLate } from "../domain/errors.ts";
 import type { BoardInvalid } from "../domain/errors.ts";
 import type { Refusal } from "../domain/errors.ts";
 import { answerTo } from "../domain/refusals.ts";
@@ -53,6 +64,8 @@ import {
 	liveOpeningOf,
 	StartedWait,
 	WaitTaskState,
+	removalBug,
+	removalNamed,
 } from "../rpc/types.ts";
 import type {
 	Answer,
@@ -62,6 +75,7 @@ import type {
 	PauseWord,
 	Wait,
 	ToldAnswer,
+	Removal,
 } from "../rpc/types.ts";
 import type { MessagesCoreRpc, MessagesWireCaller } from "../rpc/wire.ts";
 import type { Board } from "./board/object.ts";
@@ -642,20 +656,42 @@ const HOST: Person = { id: "" };
  * Removes the person `person` from the workspace `space`'s boards (docs/messages.md, "When someone
  * leaves"): marks the removal as under way in the workspace's directory, so no board takes a name for
  * them meanwhile, removes them from every board it knows, and lets the mark go once every board has.
- * Each board keeps that it removed them a while after (`REMOVED_KEEP_MS`), so a claim the directory
- * let before the mark, still on its way to the board, is refused there. A run that stopped half way
- * leaves the mark, and running it again removes them from what is left.
+ * A claim the directory let before the mark, still on its way to a board the removal has reached, takes
+ * nothing there and is made again (`People.letIn`). A run that stopped half way leaves the mark, and
+ * running it again removes them from what is left.
+ *
+ * It goes by `removal`, the number its host gives it, or one the directory gives where the host names
+ * none, asked for in a call of its own, as the inbox's does (`StoreAccess.removePerson` in
+ * packages/server/src/core/spaces.ts). It is `RemovalLate` where a later removal of theirs has begun,
+ * or this very one ended before it began here: what is theirs since stays, on every board.
  */
-const removePerson = (space: string, person: string) =>
-	Effect.gen(function* () {
-		const known = yield* inDirectory(space, "beginRemoval", { person });
+const removePerson = Effect.fn("MessagesCore.removePerson")(function* (
+	space: string,
+	person: string,
+	removal: number | undefined,
+) {
+	const number = removal ?? (yield* inDirectory(space, "removalOf", { person }));
 
-		yield* everyOf(known, (board) =>
-			onBoard({ space, person: HOST }, board, "removePerson", { person }),
-		);
+	const begun = yield* inDirectory(space, "beginRemoval", { person, removal: number });
 
-		yield* inDirectory(space, "endRemoval", { person });
-	});
+	if (begun.late !== null) {
+		return yield* new RemovalLate({ standing: begun.late });
+	}
+
+	yield* everyOf(begun.boards, (board) =>
+		onBoard({ space, person: HOST }, board, "removePerson", {
+			person,
+			removal: number,
+			place: begun.place,
+		}),
+	).pipe(Effect.orDie);
+
+	const overtaken = yield* inDirectory(space, "endRemoval", { person, removal: number });
+
+	if (overtaken !== null) {
+		return yield* new RemovalLate({ standing: overtaken });
+	}
+});
 
 /**
  * Keeps the host's words `said` on the workspace `space`'s people, of the revision `revision`
@@ -716,7 +752,8 @@ const unreachable = (cause: Cause.Cause<unknown>) => {
 /**
  * The boundary every call runs at, named `call` (`resultAt`): what it came to, answered as a value at
  * revision 2, never a throw. A refusal is an answer already, in its data; a call from a caller newer
- * than the core is `CoreBehind`, logged by no one; a call that died only of stores that never answered
+ * than the core is `CoreBehind`, and a person's removal that came late `RemovalLate`, each logged by no
+ * one; a call that died only of stores that never answered
  * (`unreachable`) is logged here, once, as a warning, `messages.store_unreachable`, and answered
  * `StoreUnreachable`; anything else is logged as an error, `boundary.call_failed`, naming a fresh
  * incident, which the answer, `CallDied`, carries.
@@ -724,8 +761,10 @@ const unreachable = (cause: Cause.Cause<unknown>) => {
 const atBoundary = (call: MessagesCoreCall) =>
 	resultAt(call, {
 		codes: MESSAGES_CODES,
-		failures: { CoreBehind: "CoreBehind" },
-		texts: { CoreBehind: CODE_TEXT.CoreBehind },
+		failures: { CoreBehind: "CoreBehind", RemovalLate: "RemovalLate" },
+		texts: { CoreBehind: CODE_TEXT.CoreBehind, RemovalLate: CODE_TEXT.RemovalLate },
+		adds: (failure: CoreBehind | RemovalLate) =>
+			Predicate.isTagged(failure, "RemovalLate") ? { standing: failure.standing } : {},
 		unreachable,
 		unreachableLine: {
 			event: EVENTS.storeUnreachable,
@@ -872,13 +911,19 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 	/**
 	 * Runs a call at its boundary (`atBoundary`), in the workspace `space`, with the Worker's stores,
 	 * and answers what it came to; a Worker that can't run any call answers `NotConfigured` first,
-	 * reaching no store.
+	 * reaching no store, and a call no host should send (`invalid`, the check's fixed text) runs nothing,
+	 * and is answered `CallInvalid`.
 	 */
 	async #result<A>(
 		call: MessagesCoreCall,
 		space: string,
-		effect: Effect.Effect<A, CoreBehind, Stores>,
+		effect: Effect.Effect<A, CoreBehind | RemovalLate, Stores>,
+		invalid?: string,
 	): Promise<ServiceResult<A, MessagesError>> {
+		if (invalid !== undefined) {
+			return { rpc: RPC_REVISION, ok: false, error: { code: "CallInvalid", message: invalid } };
+		}
+
 		const unconfigured = this.#unconfigured();
 
 		if (unconfigured !== undefined) {
@@ -1100,8 +1145,13 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 		return this.#host("erase", space, erase(space));
 	}
 
-	removePerson(space: string, person: string) {
-		return this.#host("removePerson", space, removePerson(space, person));
+	removePerson(space: string, person: string, removal?: Removal) {
+		return this.#result(
+			"removePerson",
+			space,
+			removePerson(space, person, removalNamed(removal)),
+			removalBug(removal),
+		);
 	}
 
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number) {

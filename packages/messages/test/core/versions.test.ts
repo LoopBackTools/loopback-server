@@ -194,7 +194,12 @@ describe("a directory called by newer code", () => {
 				}),
 			);
 
-			expect(Exit.isSuccess(answer) && answer.value).toEqual({ reached: true, word: null });
+			expect(Exit.isSuccess(answer) && answer.value).toEqual({
+				reached: true,
+				word: null,
+				removal: 0,
+				begun: 0,
+			});
 			expect(yield* directoryRows(space, "boards")).toEqual([{ name: "alpha", opened_at: null }]);
 		}),
 	);
@@ -535,11 +540,22 @@ describe("the core's calls", () => {
 							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
 						),
 					),
-					// Ada has written on the board, through her agents: her removal changes it once.
+					// Ada has written on the board, through her agents: her removal changes it once. Its host
+					// numbers none, so each run takes the next number, and nothing else.
 					removePerson: twice(
 						Effect.andThen(
 							Effect.promise(() => core().removePerson(space, ADA.id)),
-							Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
+							Effect.map(
+								Effect.all([everyBoardRow(alpha), everyDirectoryRow(space)]),
+								([
+									{ removals_reached: reached, ...board },
+									{ last_removals: last, removal_counts: counts, ...directory },
+								]) => ({
+									board,
+									directory,
+									counted: [reached, last, counts].map((rows) => rows?.length),
+								}),
+							),
 						),
 					),
 					erase: twice(

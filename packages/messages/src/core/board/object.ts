@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { log, loggerLayer, SafeMessage } from "@loopbacktools/server/log";
-import { alarmTime, buildOf, Outdated, restarter } from "@loopbacktools/server/restart";
+import { alarmTime, buildOf, isOlder, Outdated, restarter } from "@loopbacktools/server/restart";
 import type { Calling, Running, StubOptions } from "@loopbacktools/server/restart";
 import { StoreRuntime } from "@loopbacktools/server/runtime";
 import { answerClose } from "@loopbacktools/server/sockets";
@@ -36,6 +36,7 @@ import { Following, Lives } from "./live.ts";
 import { floorAbove, migrationsUpTo } from "./migrations.ts";
 import { Host } from "./host.ts";
 import { Caller, Names, ThisBoard, WriteRate } from "./names.ts";
+import { People } from "./people.ts";
 import { Listing } from "./listing.ts";
 import { Owed } from "./owed.ts";
 import { Recipients } from "./projection.ts";
@@ -342,6 +343,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			Owed.layer,
 			Threads.layer,
 			Names.layer,
+			People.layer,
 			WaitTasks.layer,
 			WriteRate.layer,
 			WriteLock.layer,
@@ -448,7 +450,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 		return answerOf(
 			operation,
 			await running.runPromiseExit(
-				operate(operation, args).pipe(
+				operate(operation, args, isOlder(envelope, this.#own)).pipe(
 					Effect.provideService(
 						Caller,
 						Caller.of({ person: envelope.person, reads: envelope.reads ?? 1 }),

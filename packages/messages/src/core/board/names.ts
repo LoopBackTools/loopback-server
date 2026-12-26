@@ -14,7 +14,7 @@ import {
 } from "../../domain/claims.ts";
 import type { NameState, ThreadClaim } from "../../domain/claims.ts";
 import { NameNotHeld, RateLimited, ThreadHeld, ThreadNotFound } from "../../domain/errors.ts";
-import { ENDED_TOKEN_KEEP_MS, REMOVED_KEEP_MS, WRITES_PER_MINUTE } from "../../domain/limits.ts";
+import { ENDED_TOKEN_KEEP_MS, WRITES_PER_MINUTE } from "../../domain/limits.ts";
 import { checkName, textOf, threadId, threadSeq } from "../../domain/rules.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
@@ -24,6 +24,8 @@ import type { Sealed } from "./sealed.ts";
 import { sealing } from "./keys.ts";
 import { Owed } from "./owed.ts";
 import type { Holding } from "./owed.ts";
+import { People } from "./people.ts";
+import type { LetIn } from "./people.ts";
 import { Recipients } from "./projection.ts";
 import { Threads } from "./threads.ts";
 
@@ -150,15 +152,6 @@ export class Names extends Context.Service<
 		readonly ownedBy: (person: string) => Effect.Effect<ReadonlyArray<NameState>>;
 		/** Forgets every token the board gave the person `person`'s agents, ended or not. */
 		readonly forgetTokensOf: (person: string) => Effect.Effect<void>;
-		/** Keeps that the person `person` was removed from the workspace at `at`, ms since the epoch. */
-		readonly keepRemoved: (person: string, at: number) => Effect.Effect<void>;
-		/** Whether the person `person` was removed from the workspace after `after`, ms since the epoch. */
-		readonly removedAfter: (person: string, after: number) => Effect.Effect<boolean>;
-		/**
-		 * Lets go of every person removed at `before` or earlier, and answers when the earliest of those
-		 * left was removed; none with none left.
-		 */
-		readonly forgetRemoved: (before: number) => Effect.Effect<number | null>;
 	}
 >()("loopback/messages/Names") {
 	static readonly layer = Layer.effect(
@@ -273,28 +266,6 @@ export class Names extends Context.Service<
 					),
 				forgetTokensOf: (person) =>
 					sql`DELETE FROM holders WHERE person = ${person}`.pipe(Effect.asVoid, stored),
-				keepRemoved: (person, at) =>
-					sql`
-						INSERT INTO removed_people (person, removed_at) VALUES (${person}, ${at})
-						ON CONFLICT (person) DO UPDATE SET removed_at = excluded.removed_at
-					`.pipe(Effect.asVoid, stored),
-				removedAfter: (person, after) =>
-					sql`
-						SELECT 1 FROM removed_people WHERE person = ${person} AND removed_at > ${after}
-					`.pipe(
-						Effect.map((rows) => rows.length > 0),
-						stored,
-					),
-				forgetRemoved: (before) =>
-					Effect.gen(function* () {
-						yield* sql`DELETE FROM removed_people WHERE removed_at <= ${before}`;
-
-						const [oldest] = yield* sql<{ readonly at: number | null }>`
-							SELECT MIN(removed_at) AS at FROM removed_people
-						`;
-
-						return oldest?.at ?? null;
-					}).pipe(stored),
 			});
 		}),
 	);
@@ -481,14 +452,15 @@ interface ToldClaim extends Claimed {
  * new token is given, which the board keeps by its hash alone; a `claimed` or `taken_over` entry
  * records it, and the alarm is set for the new lease's end, unless it fires sooner already. It
  * answers with the token, the lease the board runs, how many entries wait for the name after its
- * cursor, and the threads the name holds: both stay with the name from one holder to the next. A
- * person whose removal from the workspace reached the board less than `REMOVED_KEEP_MS` ago takes
- * none, and is refused `NameNotHeld`, as the directory refuses one whose removal is under way. A name
- * held before is told whether a read of the board shows anything it wrote (`ToldClaim`).
+ * cursor, and the threads the name holds: both stay with the name from one holder to the next. `told`
+ * is what the workspace's directory said as it let the claim, before it took the lock: the person is
+ * noted with it, and a claim a removal has overtaken since takes nothing (`People.letIn`). A name held
+ * before is told whether a read of the board shows anything it wrote (`ToldClaim`).
  */
 export const claimName = Effect.fn("Board.claimName")(function* (
 	input: typeof ClaimNameArguments.Type,
 	receipt: string,
+	told: LetIn,
 ) {
 	const { person, reads } = yield* Caller;
 	const { board } = yield* ThisBoard;
@@ -504,11 +476,7 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 		Effect.gen(function* () {
 			const now = yield* Clock.currentTimeMillis;
 
-			// The workspace's directory let the claim before it took the lock: a removal of the person
-			// that reached the board since is refused as the directory refuses one under way.
-			if (yield* names.removedAfter(person.id, now - REMOVED_KEEP_MS)) {
-				return yield* new NameNotHeld();
-			}
+			yield* (yield* People).letIn(person.id, told);
 
 			const { next, kind } = yield* takeName(
 				Option.getOrUndefined(yield* names.find(name)),
@@ -567,9 +535,9 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 				1,
 			);
 
-			const told: ToldClaim = { ...claimed, wrote: rows.length > 0 };
+			const beside: ToldClaim = { ...claimed, wrote: rows.length > 0 };
 
-			return told;
+			return beside;
 		}),
 	);
 });

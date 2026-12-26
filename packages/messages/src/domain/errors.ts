@@ -98,6 +98,16 @@ export class Paused extends Schema.TaggedError<Paused>()("Paused", {
 	retryAfterSeconds: Schema.Number,
 }) {}
 
+/**
+ * A person's removal that came late to the workspace's boards: its number is not above that of their
+ * last removal there, and no removal of that number is under way. It took nothing, or nothing more.
+ * `standing` is the highest number the workspace's directory holds of anyone's removal, for one that is
+ * to begin to go above. It is a host's call that fails with it, and never a refusal of an agent's.
+ */
+export class RemovalLate extends Schema.TaggedError<RemovalLate>()("RemovalLate", {
+	standing: Schema.Int,
+}) {}
+
 export type Refusal =
 	| BoardInvalid
 	| NameInvalid

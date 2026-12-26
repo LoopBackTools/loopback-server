@@ -17,7 +17,6 @@ import {
 	MAX_READ_PAGE,
 	READ_PAGE,
 	RECEIPT_KEEP_MS,
-	REMOVED_KEEP_MS,
 	sweptAt,
 	WAIT_TASK_KEEP_MS,
 } from "../../domain/limits.ts";
@@ -31,7 +30,7 @@ import {
 	threadId,
 	threadSeq,
 } from "../../domain/rules.ts";
-import type { BoardOperation } from "../rpc.ts";
+import type { BoardFailure, BoardOperation } from "../rpc.ts";
 import { transaction } from "../storage.ts";
 import type { Transactions } from "../storage.ts";
 import { argumentsOf } from "../arguments.ts";
@@ -54,6 +53,8 @@ import {
 } from "./keys.ts";
 import type { SealedLabels, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
+import { People } from "./people.ts";
+import type { LetIn } from "./people.ts";
 import {
 	appendReply,
 	authorOf,
@@ -119,8 +120,9 @@ import type { Past, Unopened } from "./waits.ts";
  * and before its first post opens it, so it is listed once it has opened. Each comes before the board
  * writes, so no board holds what its directory doesn't know of, and before the call takes the board's
  * write lock, so a slow directory holds that call alone, never the board. A removal can then reach
- * the board between the directory's answer and the write, so the board keeps who it removed, a
- * while (`REMOVED_KEEP_MS`), and refuses their claims and wait tasks meanwhile.
+ * the board between the directory's answer and the write, so the directory says how many it had begun,
+ * and the board refuses a claim or a wait task that a later one has overtaken, to be made again
+ * (`People`).
  */
 
 /** What every operation runs with. */
@@ -130,6 +132,7 @@ export type BoardServices =
 	| Entries
 	| Threads
 	| Names
+	| People
 	| WriteRate
 	| Host
 	| Waiting
@@ -661,8 +664,9 @@ const toldOfOpening = (input: PostInput) =>
  * before a name is taken for them (`claimName`), so a removal or an erasure finds the board: a person
  * whose removal from the workspace is under way takes none, and is refused `NameNotHeld`, as their
  * tokens are once the removal reaches the board. It runs before the claim takes the board's write
- * lock, so a slow directory holds this claim alone; a removal that reaches the board after the
- * directory answered refuses the claim under the lock (`claimName`). The board keeps the host's word on
+ * lock, so a slow directory holds this claim alone; what the directory told of the person it answers,
+ * for the claim to note under the lock, where a removal that reached the board since stops it
+ * (`People.letIn`). The board keeps the host's word on
  * the person the directory answers with, so one made after the word hears it here, before any token it
  * gives them can post.
  */
@@ -673,7 +677,7 @@ const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 
 	yield* checkName(input.name);
 
-	const { reached, word } = yield* (yield* Listing).reachedWith(person.id);
+	const { reached, word, removal, begun } = yield* (yield* Listing).reachedWith(person.id);
 
 	if (!reached) {
 		return yield* new NameNotHeld();
@@ -682,10 +686,21 @@ const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 	if (word !== null) {
 		yield* transaction((yield* PauseWords).keep(word));
 	}
+
+	const told: LetIn = { removal, begun };
+
+	return told;
 });
 
-/** What `removePerson` takes: the person removed from the workspace. */
-const RemovePersonArguments = Schema.Struct({ person: Schema.String });
+/**
+ * What `removePerson` takes: the person removed from the workspace, their removal's number, and its
+ * place among those the workspace's directory has begun.
+ */
+const RemovePersonArguments = Schema.Struct({
+	person: Schema.String,
+	removal: Schema.Int,
+	place: Schema.Int,
+});
 
 /** What `removeEntry` takes: the seq of the post or the reply to remove. */
 const RemoveEntryArguments = Schema.Struct({ seq: Schema.Number });
@@ -729,20 +744,28 @@ const rederive = ({
  * and every token their agents were given is forgotten, so a late call with one is `NameNotHeld`.
  * Their key on the board is deleted with it (`Keys.shred`), so nothing they wrote that is left in the
  * free space of a page opens again: it is gone from the live database at once, and stays only in the
- * platform's point-in-time recovery, for up to 30 days. The board keeps that they were removed, and
- * when, for `REMOVED_KEEP_MS`, the alarm set for then, so a claim or a wait task of theirs the
- * directory let before the removal, which reaches the board after it, is refused. Running it again
- * finds nothing left to do, and starts that time again.
+ * platform's point-in-time recovery, for up to 30 days. The board keeps nothing of who they were, only
+ * the removal's place among those the directory has begun, so a claim or a wait task the directory let
+ * before it, which reaches the board after it, takes nothing (`People`). Someone let in with the
+ * removal's number or a higher is back, and a run of it that comes late takes nothing of theirs at all.
+ * Running it again finds nothing left to do.
  */
 export const removePerson = Effect.fn("Board.removePerson")(function* ({
 	person,
+	removal,
+	place,
 }: typeof RemovePersonArguments.Type) {
 	const entries = yield* Entries;
 	const threads = yield* Threads;
 	const names = yield* Names;
+	const people = yield* People;
 
 	yield* transaction(
 		Effect.gen(function* () {
+			if (!(yield* people.goWith(person, removal))) {
+				return;
+			}
+
 			const now = yield* Clock.currentTimeMillis;
 
 			yield* rederive(yield* entries.remove({ by: person }, "person_removed", now));
@@ -758,8 +781,7 @@ export const removePerson = Effect.fn("Board.removePerson")(function* ({
 			yield* names.forgetTokensOf(person);
 			yield* (yield* PauseWords).forget(person);
 			yield* (yield* Keys).shred(person);
-			yield* names.keepRemoved(person, now);
-			yield* (yield* Host).arm(now + REMOVED_KEEP_MS);
+			yield* people.remove(person, place);
 		}),
 	);
 
@@ -809,11 +831,10 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
  * the catch-up, and a batch of the threads its host counts (`handOver`), then, in one transaction,
  * holding the board's write lock (`WriteLock`), as a lapse it writes moves the board's head: settles
  * the leases that have run out by now (`leasesDue`), deletes the wait tasks a day old and the receipts
- * two days old, closes the live sockets whose credentials have run out (`Following.expire`), lets go of
- * the people removed `REMOVED_KEEP_MS` ago, and sets itself for the earliest of the next lease to end,
+ * two days old, closes the live sockets whose credentials have run out (`Following.expire`), and sets
+ * itself for the earliest of the next lease to end,
  * the full minute after the next task or receipt runs out (`sweptAt`), so one alarm takes all that run
- * out within it, the next socket's credential to run out, the next removed person to be let go of,
- * the next threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the
+ * out within it, the next socket's credential to run out, the next threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the
  * catch-up, now, or `CATCH_UP_RETRY_MS` on after one that failed; or, with none, for nothing. Then it
  * wakes the waits a lapse it wrote matches (`woken`).
  */
@@ -821,7 +842,6 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 	const host = yield* Host;
 	const tasks = yield* WaitTasks;
 	const following = yield* Following;
-	const names = yield* Names;
 	const owed = yield* Owed;
 	const woke = noWakes();
 
@@ -850,14 +870,12 @@ export const alarm = Effect.fn("Board.alarm")(function* () {
 				const oldest = yield* tasks.expire(now - WAIT_TASK_KEEP_MS);
 				const receipts = yield* owed.expire(now - RECEIPT_KEEP_MS);
 				const live = yield* following.expire(now);
-				const removed = yield* names.forgetRemoved(now - REMOVED_KEEP_MS);
 
 				const due = [
 					lease,
 					oldest === null ? null : sweptAt(oldest + WAIT_TASK_KEEP_MS),
 					receipts === null ? null : sweptAt(receipts + RECEIPT_KEEP_MS),
 					live,
-					removed === null ? null : removed + REMOVED_KEEP_MS,
 					yield* handOverDue,
 					// Still behind: the alarm runs the catch-up again at once, or, after a chunk that failed,
 					// `CATCH_UP_RETRY_MS` on, so one that fails every time isn't run as fast as the alarm fires.
@@ -882,13 +900,15 @@ const noToken = () => undefined;
  * the settling, wrote matches, whatever came of it (`woken`). What moves the board's head runs
  * holding its one write lock (`WriteLock`): a read holds it while the leases settle, and a write
  * from their settling through its own writing. An operation the board doesn't serve, or arguments
- * it can't read, die, running nothing.
+ * it can't read, die, running nothing; those of a caller on older code (`older`) are refused as
+ * `Outdated` (`argumentsOf`).
  */
 export const operate = (
 	operation: BoardOperation,
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- a call's arguments cross the binding as they came, for the operation's own schema to decode
 	args: unknown,
-): Effect.Effect<unknown, Refusal, Exclude<BoardServices, Wakes>> => {
+	older: boolean,
+): Effect.Effect<unknown, BoardFailure, Exclude<BoardServices, Wakes>> => {
 	/**
 	 * Runs `answer` on the arguments `schema` reads, upgraded from the revision the caller reads
 	 * (src/contract/upgrades.ts), then wakes the waits what was written reaches, whatever came of it
@@ -899,7 +919,7 @@ export const operate = (
 		answer: (input: A) => Effect.Effect<unknown, Refusal, BoardServices>,
 		upgrade: (input: A) => A = (input) => input,
 	) =>
-		Effect.flatMap(argumentsOf(`Board.${operation}`, schema, args), (given) =>
+		Effect.flatMap(argumentsOf(`Board.${operation}`, schema, args, older), (given) =>
 			Effect.flatMap(Caller, ({ reads }) => {
 				const woke = noWakes();
 				const input = reads < 2 ? upgrade(given) : given;
@@ -954,11 +974,20 @@ export const operate = (
 		// A claim catches up a chunk first, outside the lock, and its receipt is drawn before its
 		// transaction.
 		case "claimName": {
-			return writing(
-				ClaimNameArguments,
-				(input) => Effect.flatMap(drawReceipts(), ([receipt]) => claimName(input, receipt)),
-				noToken,
-				(input) => Effect.andThen(toldOfClaim(input), Effect.asVoid(catchUp)),
+			return served(ClaimNameArguments, (input) =>
+				Effect.gen(function* () {
+					const told = yield* toldOfClaim(input);
+					yield* catchUp;
+
+					return yield* locked(
+						Effect.gen(function* () {
+							yield* settleLeases(undefined);
+							const [receipt] = yield* drawReceipts();
+
+							return yield* claimName(input, receipt, told);
+						}),
+					);
+				}),
 			);
 		}
 

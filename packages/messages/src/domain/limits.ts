@@ -107,14 +107,6 @@ export const CATCH_UP_CHUNKS_PER_ALARM = 10;
 export const CATCH_UP_RETRY_MS = 30_000;
 
 /**
- * How long a board refuses the writes of a person removed from its workspace, once their removal
- * has reached it: ten minutes, well past the life of any call, the edge's hold of at most 50 s
- * included, so a write already on its way when the removal ran never lands after it, and a person the
- * host lets back in later is let write again.
- */
-export const REMOVED_KEEP_MS = 10 * 60 * 1000;
-
-/**
  * The rule for a board's name, the spec's lowercase letters, digits and hyphens, at most 64
  * characters, and, as the plan decides, an agent's name too. Each starts and ends with a letter or a
  * digit, so a name never starts or ends with a hyphen. A hyphen inside is fine, doubled or not.

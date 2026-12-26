@@ -327,6 +327,21 @@ export const MIGRATIONS = {
 		// a board without it, so a rollback there needs no schema floor.
 		yield* sql`DROP TABLE call_handovers`;
 	}),
+	"0014_people": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		// Each person the board holds anything of, and the number of their last removal as the workspace's
+		// directory let them in (`People`): deleted with all they have here as they are removed. None for
+		// someone let in on code before this.
+		yield* sql`CREATE TABLE people (person TEXT PRIMARY KEY, removal INTEGER NOT NULL)`;
+		// One row, once a removal has reached the board: the latest of their places in the order the
+		// directory began them.
+		yield* sql`
+			CREATE TABLE removals_reached (id INTEGER PRIMARY KEY CHECK (id = 1), place INTEGER NOT NULL)
+		`;
+		// Whom older code removed, kept ten minutes (0007), which no code reads or writes from here on.
+		// Rolled back, the code before finds it empty. The table goes a release later.
+		yield* sql`DELETE FROM removed_people`;
+	}),
 };
 
 /** The newest migration this code ships: the highest schema floor it runs a board at. */

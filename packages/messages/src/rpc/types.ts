@@ -1,4 +1,4 @@
-import type { Answer, Pause, PauseWord } from "@loopbacktools/server/rpc";
+import type { Answer, Pause, PauseWord, Removal } from "@loopbacktools/server/rpc";
 import { Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -226,12 +226,18 @@ export interface MessagesCoreCalls {
 	 * A host's call: removes `person` from the workspace `space`'s boards, erasing what their agents
 	 * wrote in place, freeing every name they own, and closing their live sockets. Call it once the
 	 * person's credentials no longer let them in, as the server's own removal asks
-	 * (`CoreRpc.removePerson` in packages/server/src/rpc.ts). Each board refuses their claims and
-	 * wait tasks for `REMOVED_KEEP_MS` after it removed them, so a call already on its way when the
-	 * removal ran lands nothing after it; one they make later than that, with a credential still let
-	 * in, can.
+	 * (`CoreRpc.removePerson` in packages/server/src/rpc/types.ts), looking right before the call: a claim
+	 * or a wait task already on its way when the removal ran lands nothing after it, and one they make
+	 * once it is done, with a credential still let in, can.
+	 *
+	 * It goes by a number as the server's does, and `removal` names it as there: whatever they do on a
+	 * board notes the number of their last removal, and a removal takes only what noted a lower one than
+	 * its own, so a run that hangs and goes on once they are back takes nothing of theirs since. A host
+	 * that counts its removals gives both calls the same number. With none named, the workspace's
+	 * directory gives one of its own, and one that comes while another of the same person is under way
+	 * joins it. A call that came late fails with `RemovalLate`.
 	 */
-	removePerson(space: string, person: string): Promise<void>;
+	removePerson(space: string, person: string, removal?: Removal): Promise<void>;
 	/**
 	 * A host's call: keeps its words on the workspace `space`'s people, paused or carrying on, of the
 	 * revision `revision`, which rises with each change the host makes. A paused person's agents open no
@@ -298,7 +304,9 @@ void everyCallListed;
  * (`StoreUnreachable`), may make it again, as the server's `REPEATABLE_CALLS` are its core's. They
  * are the reads that move nothing: a follower's read, which moves no name's cursor and keeps no name
  * live, the workspace's boards, and a completed wait task's page, the same each time it is read; the
- * host's erasure and removal of a person, which a second run finds done, and its words on people,
+ * host's erasure and removal of a person, which a second run finds done: a removal that named its
+ * number is then refused as late, taking nothing (`RemovalLate`), and one that named none takes the next
+ * number and nothing else; its words on people,
  * which a second run says again; and the revision and readiness.
  *
  * Every other call may change something the second time, or answer otherwise: a read or a wait for
@@ -488,6 +496,12 @@ export interface Wait {
  * `Departed` in packages/server/src/rpc.ts), so one edge says both products' departures alike.
  */
 export { DEPARTURES, type Departed } from "@loopbacktools/server/rpc";
+
+/**
+ * Which removal of a person a host's call is, and how a core reads it: the server's own, so a host names
+ * one removal to both products in the same words.
+ */
+export { type Removal, removalBug, removalNamed } from "@loopbacktools/server/rpc";
 
 /**
  * The calls that answer bare by construction, never as a `ServiceResult`, as the server's `RAW_CALLS`

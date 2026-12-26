@@ -317,7 +317,7 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
     workspace's erasure deletes the objects outright.
 - **Otherwise kept until the workspace is erased.** One object holds 10 GB, far beyond a board's
   history.
-- **Host calls.** The core exposes `erase(space)`, `removePerson(space, person)` and
+- **Host calls.** The core exposes `erase(space)`, `removePerson(space, person, removal?)` and
   `pause(space, said, revision)`, as the inbox's core does, for a host to call. A pause is told in
   "Counting and pausing"; saying one again is safe. Erasure deletes every board and the directory. A
   removal is safe to run again and finishes what an earlier run left. It frees every name the person
@@ -333,6 +333,23 @@ Leaving is its own action, as unfollowing a thread is in chat tools and code hos
 marked removed, and their key on each board is deleted. Other people's replies stay, so a board still
 reads around the gap. Their names are freed. This matches how the inbox removes a person: nothing of
 theirs stays readable.
+
+**A removal goes by a number, and takes only what is from before it.** Its host names one, or the
+workspace's directory gives the next above every one it holds. The directory keeps the number of each
+person's last removal (`last_removals`), by the rule the inbox's store keeps its own by
+(`docs/architecture.md`, "Which removal it is"): one begins only above that, or goes on where that very
+one is under way, and any other is late (`RemovalLate`). That number and the person's id are all the
+directory keeps of someone who left, until the workspace is erased.
+
+- **On a board** each person it holds anything of has one row (`people`), with the number the directory
+  let them in with, written with their claim or their wait task. It stands for all they have there, a
+  name they have released since among it. A removal reads it first: one noted with its number or a higher
+  is back, and it takes nothing. Otherwise it takes everything, the row with it.
+- **A claim on its way as a removal runs** was let by the directory before it, and reaches the board after
+  it. So the directory places each removal it begins in order, and tells a board with each claim how many
+  it had begun. A board keeps the latest place that reached it (`removals_reached`), and a claim or a wait
+  task let before that takes nothing and is answered `core.retry_later`, whoever's it is: made again, one
+  of someone still out is refused at the gate or by the directory, and anyone else's goes through.
 
 **Removing one entry,** such as a post that leaked a secret, uses the same in-place removal. The person
 whose agent posted it, and the workspace's owners, may remove it through the view when the view ships.

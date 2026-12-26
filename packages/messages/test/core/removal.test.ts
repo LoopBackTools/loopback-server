@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { Cause, Effect, Exit, Fiber, Layer, Option, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { vi } from "vitest";
-import { Claimed, Page, ThreadClaimed } from "../../src/contract/schema.ts";
+import { Page, ThreadClaimed } from "../../src/contract/schema.ts";
 import type { Entry, Person } from "../../src/contract/schema.ts";
 import { Entries, WriteLock } from "../../src/core/board/entries.ts";
 import { noWakes, Recipients, Wakes } from "../../src/core/board/projection.ts";
@@ -15,6 +15,7 @@ import { Lives } from "../../src/core/board/live.ts";
 import type { Following } from "../../src/core/board/live.ts";
 import { Host } from "../../src/core/board/host.ts";
 import { Caller, Names, ThisBoard } from "../../src/core/board/names.ts";
+import { People } from "../../src/core/board/people.ts";
 import { read as readOn, removePerson } from "../../src/core/board/operations.ts";
 import { Threads } from "../../src/core/board/threads.ts";
 import { waited as lookOn, waitResult as resultOn, WaitTasks } from "../../src/core/board/waits.ts";
@@ -29,7 +30,7 @@ import {
 	NameOwned,
 } from "../../src/domain/errors.ts";
 import { refusalOf as refusalAnswer } from "../../src/domain/refusals.ts";
-import { NAME_LEASE_MS, REMOVED_KEEP_MS } from "../../src/domain/limits.ts";
+import { NAME_LEASE_MS } from "../../src/domain/limits.ts";
 import type { MessagesCaller, Wait } from "../../src/rpc/index.ts";
 import type { BoardEnvelope } from "../../src/core/rpc.ts";
 import {
@@ -174,6 +175,7 @@ type Stores =
 	| Entries
 	| Threads
 	| Names
+	| People
 	| WaitTasks
 	| Recipients
 	| Owed
@@ -203,6 +205,7 @@ const storesIn = (
 		Layer.succeed(Wakes, noWakes()),
 		Threads.layer,
 		Names.layer,
+		People.layer,
 		PauseWords.layer,
 		WaitTasks.layer,
 		Transactions.layer,
@@ -297,7 +300,9 @@ const midReadOf = <A, E, B, F>(
 
 						// Run holding the board's write lock, as the board runs every removal.
 						const removed = Effect.provideContext(
-							Effect.flatMap(WriteLock, (lock) => lock.run(removePerson({ person }))),
+							Effect.flatMap(WriteLock, (lock) =>
+								lock.run(removePerson({ person, removal: 1, place: 1 })),
+							),
 							stores,
 						);
 
@@ -780,33 +785,36 @@ describe("removal", () => {
 		}),
 	);
 
-	it.live("refuses a claim the directory let before a removal that reached the board first", () =>
-		Effect.gen(function* () {
-			const { space, ada } = heldSpace();
-			const alpha = boardIn(space, "alpha");
-			yield* tokenVia(ada, "alpha", "scout");
+	it.live(
+		"lets no claim the directory let before a removal that reached the board first take",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada } = heldSpace();
+				const alpha = boardIn(space, "alpha");
+				yield* tokenVia(ada, "alpha", "scout");
 
-			// The directory lets Ada's claim, and its answer is held on the way back to the board.
-			const claiming = hangAt(space, "after reached");
-			const claim = core().claim(ada, { board: "alpha", name: "reviewer" });
-			yield* until(claiming.held, "held the directory's answer to the claim");
+				// The directory lets Ada's claim, and its answer is held on the way back to the board.
+				const claiming = hangAt(space, "after reached");
+				const claim = core().claim(ada, { board: "alpha", name: "reviewer" });
+				yield* until(claiming.held, "held the directory's answer to the claim");
 
-			// Her removal runs to its end meanwhile, the board's lock free for it.
-			yield* removing(space, ADA.id);
-			claiming.letGo();
+				// Her removal runs to its end meanwhile, the board's lock free for it.
+				yield* removing(space, ADA.id);
+				claiming.letGo();
 
-			expect(yield* Effect.flip(answered(claim, Claimed))).toEqual(
-				refusalAnswer(new NameNotHeld()),
-			);
-			expect(yield* ownedByAda(alpha)).toEqual([]);
-			expect((yield* rowsOf(alpha, "holders")).filter(({ person }) => person === ADA.id)).toEqual(
-				[],
-			);
-		}),
+				// To be made again, and past the gate and the directory anew.
+				expect((yield* Effect.flip(Effect.tryPromise(() => claim))).cause).toMatchObject({
+					error: { code: "StoreUnreachable" },
+				});
+				expect(yield* ownedByAda(alpha)).toEqual([]);
+				expect((yield* rowsOf(alpha, "holders")).filter(({ person }) => person === ADA.id)).toEqual(
+					[],
+				);
+			}),
 	);
 
 	it.live(
-		"refuses a wait task the directory let before a removal that reached the board first",
+		"starts no wait task the directory let before a removal that reached the board first",
 		() =>
 			Effect.gen(function* () {
 				const { space, ada } = heldSpace();
@@ -819,34 +827,28 @@ describe("removal", () => {
 				yield* removing(space, ADA.id);
 				starting.letGo();
 
-				expect(yield* Effect.flip(answered(started, Schema.Json))).toEqual(
-					refusalAnswer(new NameNotHeld()),
-				);
+				expect((yield* Effect.flip(Effect.tryPromise(() => started))).cause).toMatchObject({
+					error: { code: "StoreUnreachable" },
+				});
 				expect(yield* rowsOf(alpha, "wait_tasks")).toEqual([]);
 			}),
 	);
 
-	it.effect("lets a removed person claim again once REMOVED_KEEP_MS has passed", () =>
-		Effect.gen(function* () {
-			const { space, start, ada } = heldSpace();
-			const alpha = boardIn(space, "alpha");
-			yield* tokenVia(ada, "alpha", "reviewer");
-			yield* removing(space, ADA.id);
+	it.effect(
+		"lets someone who is back claim at once, and keeps nothing of who they were on a board",
+		() =>
+			Effect.gen(function* () {
+				const { space, ada } = heldSpace();
+				const alpha = boardIn(space, "alpha");
+				yield* tokenVia(ada, "alpha", "reviewer");
+				yield* removing(space, ADA.id);
 
-			// The host may let her back in at once: the board still refuses her until the time is up.
-			holdWorkspace(space, start + REMOVED_KEEP_MS - 1);
-			expect(yield* Effect.flip(tokenVia(ada, "alpha", "reviewer"))).toEqual(
-				refusalAnswer(new NameNotHeld()),
-			);
+				expect(yield* rowsOf(alpha, "people")).toEqual([]);
+				expect(yield* rowsOf(alpha, "removed_people")).toEqual([]);
 
-			holdWorkspace(space, start + REMOVED_KEEP_MS);
-			expect((yield* claimVia(ada, { board: "alpha", name: "reviewer" })).name).toBe("reviewer");
-
-			// The alarm set for then lets go of her, and keeps nothing of her removal.
-			expect(yield* rowsOf(alpha, "removed_people")).toHaveLength(1);
-			yield* Effect.promise(() => runDurableObjectAlarm(stubOf(alpha)));
-			expect(yield* rowsOf(alpha, "removed_people")).toEqual([]);
-		}),
+				expect((yield* claimVia(ada, { board: "alpha", name: "reviewer" })).name).toBe("reviewer");
+				expect(yield* rowsOf(alpha, "people")).toEqual([{ person: ADA.id, removal: 1 }]);
+			}),
 	);
 
 	it.effect("finishes a removal that stopped half way when run again", () =>

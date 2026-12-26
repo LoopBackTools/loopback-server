@@ -46,6 +46,11 @@
   once they are back takes nothing either. A removal that came late fails with the new code `RemovalLate`, whose
   `standing` is the highest number the workspace holds. Without a number of its own, a host looks whether the
   person is still out right before it calls.
+- **On Messages' boards too, a person's removal takes only what is from before it.** `removePerson` of the Messages
+  core takes the same number, gives one where the host names none, and fails with `RemovalLate` in the same way.
+  A name claimed since, and its posts, stay. A claim that was on its way as a removal reached its board is
+  refused as one to try again. A workspace keeps the id and the number of each person's last removal until it is
+  erased, and nothing else of them. Boards and directories change by themselves as they are next used.
 - **`MAX_WORDS`, the room's limit on a pointer's and an edit's words, is exported** by `@loopbacktools/client` and
   `@loopbacktools/contract/room`, beside the room's other limits. The limit itself is unchanged.
 
