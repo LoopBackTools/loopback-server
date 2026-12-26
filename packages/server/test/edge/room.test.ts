@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { budgetsFor, unwrapTicket } from "../../src/edge/index.ts";
 import type { Caller } from "../../src/rpc/index.ts";
-import { drain, personStub, spaceClientFor } from "../core/stores.ts";
+import { begun, drain, personStub, spaceClientFor } from "../core/stores.ts";
 import { api, BASE, core, deploy, fetchEdge, json, question, reply, TOKENS } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
 import { holdRoomSocket, releaseRoomSocket } from "../core/room-clock.ts";
@@ -260,7 +260,7 @@ describe("a thread's room, from the edge", () => {
 		await sharedWithAda(askId, false);
 
 		try {
-			await Effect.runPromise(spaceClientFor("default").beginRemoval("ada"));
+			await Effect.runPromise(begun(spaceClientFor("default"), "ada"));
 			const refused = await roomTicket(askId, "owner", TOKENS.ada.inbox);
 
 			expect(refused.status).toBe(401);

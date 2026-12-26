@@ -94,13 +94,16 @@ import type {
 	PauseWord,
 	PictureHolder,
 	PollIntervals,
+	Removal,
 	Wait,
 } from "../rpc/types.ts";
+import { removalBug, removalNamed } from "../rpc/types.ts";
 import type { CoreRpc, WireCaller } from "../rpc/wire.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import { buildOf } from "../restart.ts";
 import { LOCATION_RULE, locationOf } from "../runtime.ts";
+import type { RemovalLate } from "./domain/errors.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 import type { StoreNamespaces } from "./spaces.ts";
@@ -262,7 +265,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	async #result<A>(
 		call: CoreCall,
 		on: WireCaller | string | undefined,
-		effect: Effect.Effect<A, never, CoreServices>,
+		effect: Effect.Effect<A, RemovalLate, CoreServices>,
 		invalid?: string,
 	): Promise<ServiceResult<A, CoreError>> {
 		const space =
@@ -320,8 +323,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 				(run) => (clock === undefined ? run : Effect.provideService(run, Clock.Clock, clock)),
 				resultAt(call, {
 					codes: CORE_CODES,
-					failures: {},
-					texts: {},
+					failures: { RemovalLate: "RemovalLate" },
+					texts: { RemovalLate: CODE_TEXT.RemovalLate },
+					adds: ({ standing }) => ({ standing }),
 					unreachable,
 					unreachableLine: {
 						event: EVENTS.storeUnreachable,
@@ -648,6 +652,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 				return Response.json(problem("server.not_configured", error.message), { status: 500 });
 			case "CallDied":
 			case "CallInvalid":
+			case "RemovalLate":
 				return Response.json(
 					problem(
 						"server.defect",
@@ -662,8 +667,13 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#result("erase", space, erase(space));
 	}
 
-	removePerson(space: string, person: string) {
-		return this.#result("removePerson", space, removePerson(space, person));
+	removePerson(space: string, person: string, removal?: Removal) {
+		return this.#result(
+			"removePerson",
+			space,
+			removePerson(space, person, removalNamed(removal)),
+			removalBug(removal),
+		);
 	}
 
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number) {

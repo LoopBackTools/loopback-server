@@ -106,10 +106,10 @@ const keptAs = (audience: Audience, owner: string): Audience => {
 };
 
 /**
- * What each person `kept` names is stamped with (`AskRecord.audienceEpochs`): how many times they
- * had left the workspace as it was shared with them. One `found` named already keeps what it was
+ * What each person `kept` names is stamped with (`AskRecord.audienceEpochs`): the number
+ * of their last removal as it was shared with them. One `found` named already keeps what it was
  * stamped with, as leaving someone in an audience shares nothing with them anew; one named anew is
- * stamped with the count the core read for them (`epochs`), 0 when it read none, as a core on older
+ * stamped with the number the core read for them (`epochs`), 0 when it read none, as a core on older
  * code reads none.
  */
 const stampsOf = (
@@ -185,7 +185,7 @@ const writeAudience = Effect.fnUntraced(function* (
 /**
  * Sets who one of the store's person's asks is shared with, kept as `keptAs` keeps it, and records
  * and relays the change (`writeAudience`), made by `by`, in one transaction, each person it names
- * anew stamped with how many times they had left the workspace as the core read it (`epochs`),
+ * anew stamped with the number of their last removal as the core read it (`epochs`),
  * before it called. Then it tells the person's own inboxes, and answers it as they read it. Only
  * the store's person shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must
  * be the call's reader. The groups and the people are the core's to check before it calls, the
@@ -298,8 +298,8 @@ const takeOut = Effect.fnUntraced(function* (
  * Takes `person`, whose removal from the workspace has begun, out of the audience of each of the
  * asks named whose people include them (`takeOut`), as `Spaces.removePerson` asks, naming the asks
  * the workspace's store points them at, but only from an ask that stamps them below `epoch`, the
- * count of departures the removal began at (`beginRemoval`): a share made before it. One made with
- * them since, once the removal was done and they had come back, is stamped with that count or
+ * number of the removal (`beginRemoval`): a share made before it. One made with
+ * them since, once the removal was done and they had come back, is stamped with that number or
  * above, and stands, however late the call lands. Safe to run again.
  */
 export const removeSharee = Effect.fn("Space.removeSharee")(function* (
@@ -333,7 +333,7 @@ export const letGo = Effect.fn("Space.letGo")(function* (
  * it: one for each principal it reaches, its owner's own aside, whose own feed has it, a group the
  * workspace no longer has aside, whose pointers went with it and no one holds, a person whose
  * removal from the workspace has begun aside, whose pointers go as it ends, and a person it was
- * shared with before they last left aside, whose stamp in it isn't how many times they have left
+ * shared with before they last left aside, whose stamp in it isn't the number of their last removal
  * now (`departures`), as that share is never theirs again, whoever joins by their id; and none for
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
  * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
@@ -396,7 +396,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			);
 
 			// And two for every person it names: those whose removal has begun since, as it was relayed,
-			// and how many times each has left the workspace.
+			// and the number of each one's last removal.
 			const sharees = [...new Set(asks.flatMap(({ head }) => peopleOf(head.audience)))];
 			const leaving = new Set(yield* registry.leaving(sharees));
 			const epochs = yield* registry.epochs(sharees);
@@ -610,7 +610,7 @@ export const readerStands = Effect.fn("Space.readerStands")(function* () {
 
 /**
  * The call's reader as the workspace's store reaches an owner's store for them (`Owners`): in the
- * groups it found them in, and at how many times they have left the workspace now (`departures`),
+ * groups it found them in, and at the number of their last removal now (`departures`),
  * read here, whichever path reaches the owner's store, a call or an inbox socket's first frame.
  */
 const asSharee = Effect.gen(function* () {
@@ -654,8 +654,8 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
  * A pass onto the room of another person's thread for the call's reader, by the name they go by
  * there, at the rate the room holds their presence to (`hz`) and until their socket ends (`until`),
  * issued by its owner's store, which
- * reads them in the groups this store found them in and at how many times they have left the
- * workspace (`asSharee`), as `readTheirs` does: one they may not see is no thread (`AskNotFound`),
+ * reads them in the groups this store found them in and at the number of their last
+ * removal (`asSharee`), as `readTheirs` does: one they may not see is no thread (`AskNotFound`),
  * as is one of someone the workspace's registry doesn't hold (`registered`), and a closed one has
  * no room (`AskClosed`), as its owner is told. So is one this store holds no pointer to under any
  * principal of the reader's, open or closed: their owner's store reads its audience, but the room

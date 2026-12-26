@@ -277,7 +277,7 @@ const relayedBy = (space: string, person: string) =>
 			state,
 			person,
 			Workspace.of({
-				register: () => Effect.succeed(null),
+				register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 				applyShares: (_person, asks) =>
 					Effect.andThen(
 						Effect.sync(() => batches.push(asks)),
@@ -656,7 +656,7 @@ const relayRuns = (
 			state,
 			"ada",
 			Workspace.of({
-				register: () => Effect.succeed(null),
+				register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 				applyShares: (person, asks) =>
 					Effect.andThen(
 						Effect.sync(() => {
@@ -1795,7 +1795,7 @@ describe("an ask's audience", () => {
 				state,
 				"ada",
 				Workspace.of({
-					register: () => Effect.succeed(null),
+					register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 					applyShares: (_person, asks) => {
 						const named = asks.map((relayedAsk) => relayedAsk.head.id);
 						batches.push(named);
@@ -1850,7 +1850,7 @@ describe("an ask's audience", () => {
 						state,
 						"ada",
 						Workspace.of({
-							register: () => Effect.succeed(null),
+							register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 							applyShares: (_person, asks) => {
 								const named = asks.map((relayedAsk) => relayedAsk.head.id);
 								batches.push(named);
@@ -2037,7 +2037,7 @@ describe("an ask's audience", () => {
 								state,
 								"ada",
 								Workspace.of({
-									register: () => Effect.succeed(null),
+									register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 									applyShares: (_person, asks) =>
 										Effect.sync(() => {
 											numbers.push(...asks.map(({ head }) => head.version));
@@ -2098,7 +2098,7 @@ describe("an ask's audience", () => {
 							state,
 							"ada",
 							Workspace.of({
-								register: () => Effect.succeed(null),
+								register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 								applyShares: (person, asks) => client.applyShares(person, asks),
 							}),
 						),
@@ -2374,7 +2374,7 @@ describe("an ask's audience", () => {
 
 		const refused = { status: 401, body: { code: "auth.unauthorized" } };
 		const ws = spaceClientFor(space);
-		await Effect.runPromise(ws.beginRemoval("bo"));
+		await Effect.runPromise(ws.beginRemoval("bo", 1));
 		// His own store still knows whose it is, so his lists answer, holding none of her asks.
 		expect(await reached()).toMatchObject({ read: refused, reply: refused, file: refused });
 		expect(await keysIn(bo, "open")).toEqual([]);
@@ -2401,7 +2401,7 @@ describe("an ask's audience", () => {
 		await relayedFrom(ada);
 		ok(await core().Snapshots_read(bo, {}));
 		const ws = spaceClientFor(space);
-		await Effect.runPromise(ws.beginRemoval("bo"));
+		await Effect.runPromise(ws.beginRemoval("bo", 1));
 		// Cy has never called her own store, so the registry doesn't hold her: only her own removal,
 		// or the workspace's erasure, refuses her, and someone else's doesn't.
 		expect(await Effect.runPromise(ws.people())).toEqual(["ada", "bo"]);
@@ -2722,7 +2722,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 	it("refuses to share it with them while their removal is under way, naming them", async () => {
 		const { space, ada } = await world();
 		const id = await asked(ada, "Shared as bo leaves?");
-		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo", 1));
 
 		expect(
 			await core().Asks_setAudience(ada, { id, owner: "ada", ...withPeople(["cy", "bo"]) }),
@@ -2739,7 +2739,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		holdTheRelay(space);
 		// Shared before his removal began, and relayed only once it has.
 		await share(ada, id, withPeople(["bo", "cy"]));
-		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo", 1));
 		// The relay's first run sets no pointer for him, and her store lets him go before it forgets
 		// the batch.
 		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
@@ -2783,7 +2783,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		await share(ada, id, withPeople(["bo"]));
 		await relayedFrom(ada);
 		// A first run stopped once the workspace's store had begun his removal, before her store heard.
-		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo"));
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("bo", 1));
 		await core().removePerson(space, "bo");
 		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 		expect(await heldBy(space, "u:bo")).toEqual([]);
@@ -2802,7 +2802,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 
 		const stopped = await Effect.runPromiseExit(
 			Effect.gen(function* () {
-				yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+				yield* (yield* Spaces).removePerson(space, "bo", undefined, () => Effect.void);
 			}).pipe(Effect.provide(unansweringFor(space, "ada", "removeSharee"))),
 		);
 
@@ -2829,7 +2829,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		// A first run's call to her store is held on its way, and the run fails without its answer.
 		const stopped = await Effect.runPromiseExit(
 			Effect.gen(function* () {
-				yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+				yield* (yield* Spaces).removePerson(space, "bo", undefined, () => Effect.void);
 			}).pipe(
 				Effect.provide(
 					intercepting(space, "ada", "removeSharee", (call, ...given) => {
@@ -2866,14 +2866,14 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		const before = await asked(ada, "Shared with bo before he left?");
 		const since = await asked(ada, "Shared with bo since he came back?");
 		const store = personClientFor(space, "ada");
-		// Each stamped as the core stamps a share: with how many times he had left as it was made.
+		// Each stamped as the core stamps a share: with the number of his last removal as it was made.
 		await Effect.runPromise(
 			store.setAudience(before, withPeople(["bo"]), { id: "ada" }, true, { bo: 0 }),
 		);
 		await Effect.runPromise(
 			store.setAudience(since, withPeople(["bo"]), { id: "ada" }, true, { bo: 1 }),
 		);
-		// A call of the removal that counted his first leaving, naming both.
+		// A call of the removal numbered 1, naming both.
 		await Effect.runPromise(store.removeSharee("bo", [before, since], 1));
 		expect((await read(ada, before, "ada")).audience).toEqual(UNSHARED);
 		expect((await read(ada, since, "ada")).audience).toEqual(withPeople(["bo"]));
@@ -2892,7 +2892,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		const stopped = await Effect.runPromiseExit(
 			instantly(
 				Effect.gen(function* () {
-					yield* (yield* Spaces).removePerson(space, "bo", () => Effect.void);
+					yield* (yield* Spaces).removePerson(space, "bo", undefined, () => Effect.void);
 				}),
 			).pipe(
 				Effect.provide(
@@ -3069,7 +3069,7 @@ describe("an ask shared with a person before they left the workspace", () => {
 							state,
 							"ada",
 							Workspace.of({
-								register: () => Effect.succeed(null),
+								register: () => Effect.succeed({ pause: null, revision: 0, removal: 0 }),
 								applyShares: (person, asks) =>
 									Effect.tap(
 										spaceClientFor(space, { id: person, groups: [] }).applyShares(person, asks),

@@ -38,6 +38,14 @@
   tries again, and an inbox is told to connect again. Until now both hung for as long as the store did.
 - **hono is at 4.13.26,** which mends an advisory in its adapters for AWS Lambda. Nothing here imports them, so no
   deployment was open to it.
+- **A person's removal that goes on late no longer takes what is theirs since they came back.** A run of
+  `removePerson` could hang, be made again and done, and go on once the person was back: it then took their new
+  asks, groups and shares. Each removal now has a number, and takes only what is from before it. The core gives it, so
+  `removePerson(space, person)` stays as it is and a deployment has nothing to set. A host that counts its
+  removals itself may name the number, `removePerson(space, person, { removal })`: then a call that only arrives
+  once they are back takes nothing either. A removal that came late fails with the new code `RemovalLate`, whose
+  `standing` is the highest number the workspace holds. Without a number of its own, a host looks whether the
+  person is still out right before it calls.
 - **`MAX_WORDS`, the room's limit on a pointer's and an edit's words, is exported** by `@loopbacktools/client` and
   `@loopbacktools/contract/room`, beside the room's other limits. The limit itself is unchanged.
 

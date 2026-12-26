@@ -86,7 +86,7 @@ import { movable, PauseStore, PauseWords } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
 import { roomClosed, roomJudged, roomWaited } from "./rooms.ts";
 import { Host, Waiting } from "./services.ts";
-import type { IssuedTicket } from "./services.ts";
+import type { IssuedTicket, Registered } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
@@ -1318,13 +1318,13 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
 /**
  * Issues the call's reader a one-time pass onto the thread's room, as `issueTicket` does, by the
  * name they go by there (`name`), kept with the thread and the reader as the store read them, in
- * their groups and at their departures (`RoomPass`), so their access is read again as it is spent
+ * their groups and at the number of their last removal (`RoomPass`), so their access is read again as it is spent
  * (`admitRoom`), and with the rate the room holds their pointers and selections to (`hz`). Their
  * socket in the room ends at `until` (`SocketEnd`). Only
  * someone who may see the thread is issued one: the store finds it only for a reader who may
  * (`visible`), and to anyone else it is no thread (`AskNotFound`), as every read of it is. A closed
  * thread has no room (`AskClosed`). Its owner asks their own store; someone it is shared with asks
- * through the workspace's store, which reads them in their groups and at their departures
+ * through the workspace's store, which reads them in their groups and at that number
  * (`roomTicketTheirs`). Not safe to run twice: a second run issues another.
  */
 export const roomTicket = Effect.fn("Space.roomTicket")(function* (
@@ -1379,14 +1379,15 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 });
 
 /**
- * Adds a person to the workspace's registry of its people's stores, and answers the last word on
- * them (`setPauses`), which their store then takes, or null for none; or, once the workspace's
+ * Adds a person to the workspace's registry of its people's stores, and answers what their store
+ * then keeps (`Registered`): the last word on them (`setPauses`), and the number of their last
+ * removal, read as they are added, so no removal begins between the two; or, once the workspace's
  * erasure has begun, or while the person's removal is under way, refuses them as `SpaceErasing`, so
  * their store learns nothing it would keep past the erasure or the removal. Someone it adds now has a
  * Your turn here from now on, and is made due for it in the same transaction (`attentionDue`).
  */
 export const register = Effect.fn("Space.register")(function* (person: string) {
-	const { refused } = yield* transaction(
+	const { refused, removal } = yield* transaction(
 		Effect.gen(function* () {
 			const registered = yield* (yield* PeopleStore).register(person);
 
@@ -1402,7 +1403,14 @@ export const register = Effect.fn("Space.register")(function* (person: string) {
 		return yield* new SpaceErasing();
 	}
 
-	return yield* (yield* PauseWords).of(person);
+	const { pause, revision } = (yield* (yield* PauseWords).of(person)) ?? {
+		pause: null,
+		revision: 0,
+	};
+
+	const told: Registered = { pause, revision, removal };
+
+	return told;
 });
 
 /** Everyone the workspace's registry names: each person whose store has taken a call. */

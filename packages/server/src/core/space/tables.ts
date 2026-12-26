@@ -33,7 +33,7 @@ import {
 	sessionProject,
 	terminal,
 } from "./hooks.ts";
-import { beginRemoval, endRemoval, sharingWith } from "./removal.ts";
+import { beginRemoval, endRemoval, removalOf, sharingWith } from "./removal.ts";
 import { unpaused } from "./pauses.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
@@ -206,6 +206,7 @@ export const spaceOperations = {
 	ready,
 	edgeBuild,
 	beginErase,
+	removalOf,
 	beginRemoval,
 	endRemoval,
 	sharingWith,

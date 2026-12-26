@@ -1084,6 +1084,8 @@ export class MessagesCore extends WorkerEntrypoint<MessagesBindings> implements 
 					{ status: 500 },
 				);
 			case "CallDied":
+			case "CallInvalid":
+			case "RemovalLate":
 				return Response.json(
 					{
 						code: "server.defect",

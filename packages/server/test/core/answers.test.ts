@@ -298,7 +298,7 @@ const ROWS: Rows = {
 	erase: { code: "StoreUnreachable", call: (core, space, rpc) => core.erase(space, rpc) },
 	removePerson: {
 		code: "StoreUnreachable",
-		call: (core, space, rpc) => core.removePerson(space, "ada", rpc),
+		call: (core, space, rpc) => core.removePerson(space, "ada", { removal: 1 }, rpc),
 	},
 	pause: { code: "StoreUnreachable", call: (core, space, rpc) => core.pause(space, [], 1, rpc) },
 	attention: {

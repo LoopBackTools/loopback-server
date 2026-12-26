@@ -14,6 +14,7 @@ import { api, callTool, core, json, quietFor, refusedIn, TOKENS, withoutMeta } f
 import type { JsonObject } from "../json.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 import { heldAt, holdWorkspace } from "../core/clock.ts";
+import { begun } from "../core/stores.ts";
 import { settled } from "../settled.ts";
 
 /**
@@ -413,7 +414,7 @@ describe("removing a person from a workspace", () => {
 		const first = await Effect.runPromiseExit(
 			Effect.gen(function* () {
 				const files = yield* Files;
-				yield* (yield* Spaces).removePerson(space, "ada", (ref) =>
+				yield* (yield* Spaces).removePerson(space, "ada", undefined, (ref) =>
 					ref === refOf(space, "ada") ? Effect.die(new Error("R2 is down.")) : files.erase(ref),
 				);
 			}).pipe(Effect.provide(spaces), Effect.provide(Files.layer(env.FILES))),
@@ -622,7 +623,7 @@ describe("removing a person from a workspace", () => {
 		});
 
 		try {
-			await Effect.runPromise(workspace.beginRemoval("ada"));
+			await Effect.runPromise(begun(workspace, "ada"));
 
 			const fromCore = await core().EventTickets_issue(ada, { feed: "workspace", until: null });
 			expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
@@ -718,7 +719,7 @@ describe("removing a person from a workspace", () => {
 		});
 
 		try {
-			await Effect.runPromise(workspace.beginRemoval("ada"));
+			await Effect.runPromise(begun(workspace, "ada"));
 			// The gate still lets her token in, as a login's would until it runs out.
 			expect((await api("/whoami", { token: TOKENS.ada.inbox })).status).toBe(200);
 			const read = await api(path, { token: TOKENS.ada.inbox });

@@ -1,7 +1,6 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
 import { SpaceErasing } from "../domain/errors.ts";
-import type { KeptWord } from "../domain/pause.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
 import { goneJob } from "./gone.ts";
@@ -42,7 +41,7 @@ import { locationOf, storeStub } from "../../runtime.ts";
 import { personRef, spaceClient } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
 import { SpaceUnreachable, Workspace } from "./services.ts";
-import type { Waiting } from "./services.ts";
+import type { Registered, Waiting } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 import { personOperations } from "./tables.ts";
 import { Waits } from "./waits.ts";
@@ -52,6 +51,11 @@ interface Known {
 	name: Required<StoreName> | undefined;
 	/** Whose it is about to learn it is (`Person.#learn`): where it registers, before it knows. */
 	learning: Required<StoreName> | undefined;
+	/**
+	 * Whether it needn't ask its person's last removal's number again on this wake: it has noted one,
+	 * or asked, as a store that registered on code before the number does once a wake until it is told.
+	 */
+	asked: boolean;
 }
 
 /**
@@ -176,7 +180,7 @@ export class Person extends Store<PersonServices> {
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, ports?: HostPorts) {
-		const known: Known = { name: undefined, learning: undefined };
+		const known: Known = { name: undefined, learning: undefined, asked: false };
 		const waits = new Waits(ctx, buildOf(env));
 
 		const own = Layer.mergeAll(
@@ -231,9 +235,11 @@ export class Person extends Store<PersonServices> {
 				return;
 			}
 
-			const recorded = yield* (yield* IdentityStore).read;
+			const identity = yield* IdentityStore;
+			const recorded = yield* identity.read;
 
 			if (Option.isSome(recorded) && recorded.value.person !== undefined) {
+				this.#known.asked = yield* identity.noted;
 				this.#known.name = { space: recorded.value.space, person: recorded.value.person };
 			}
 		});
@@ -246,6 +252,10 @@ export class Person extends Store<PersonServices> {
 	 * workspace, is refused as `SpaceErasing`, and registers no one: a call by ref, which names no
 	 * store and which the by-ref client answers as the upload being gone; an agent's wait, which waits
 	 * on an ask such a store can't hold; and the workspace's store's call for an owner.
+	 *
+	 * A store that knows whose it is and noted no removal's number, having registered on code before
+	 * it, registers once more for it, on such a call too. The call goes on whatever comes of that, as
+	 * it did on that code: until it is told, the store goes with any removal of its person.
 	 */
 	protected override async [admitHook](
 		store: CallEnvelope["store"],
@@ -264,15 +274,19 @@ export class Person extends Store<PersonServices> {
 				// One that can't make it learn finds what another's call is learning, or that it couldn't.
 				await this.#learning?.catch(() => undefined);
 			}
+		} else if (learns && !this.#known.asked) {
+			this.#known.asked = true;
+			await (this.#learning ??= this.#learn(this.#known.name)).catch(() => undefined);
+		}
 
-			if (this.#known.name === undefined) {
-				throw new SpaceErasing();
-			}
+		// Erased while it was learning, or never told whose it is.
+		if (this.#known.name === undefined) {
+			throw new SpaceErasing();
 		}
 
 		const known = this.#known.name;
 
-		if (store !== undefined && (store.space !== known?.space || store.person !== known.person)) {
+		if (store !== undefined && (store.space !== known.space || store.person !== known.person)) {
 			const meant = JSON.stringify(store);
 			throw new Error(`A call meant for ${meant} reached the store of ${JSON.stringify(known)}.`);
 		}
@@ -280,8 +294,9 @@ export class Person extends Store<PersonServices> {
 
 	/**
 	 * Learns whose store this is: registers it with the workspace's store, takes the last word on
-	 * whether its asks are paused, which that answers, and then records its name, so
-	 * a store that stopped between the two registers again. Every call that comes meanwhile waits for
+	 * whether its asks are paused, which that answers, and then records its name, with the number of
+	 * its person's last removal, which that answers too, so a store that stopped between the two
+	 * registers again. Every call that comes meanwhile waits for
 	 * the one registration (`[admitHook]`). While the workspace is being erased, its store refuses the
 	 * registration, and this store learns nothing: the call fails, and the next one tries again. So it
 	 * does when the workspace's store doesn't answer in `REGISTER_MS`, which is `SpaceUnreachable`.
@@ -294,7 +309,7 @@ export class Person extends Store<PersonServices> {
 		this.#known.learning = name;
 
 		const learning: Promise<void> = this.#register(name)
-			.then((word) => this.#record(name, word, () => this.#learning === learning))
+			.then((told) => this.#record(name, told, () => this.#learning === learning))
 			.finally(() => {
 				if (this.#learning === learning) {
 					this.#learning = undefined;
@@ -305,8 +320,8 @@ export class Person extends Store<PersonServices> {
 		return learning;
 	}
 
-	/** Registers the store with the workspace's store, which answers the last word on its pause. */
-	#register(name: Required<StoreName>): Promise<KeptWord | null> {
+	/** Registers the store with the workspace's store, which answers what this one keeps. */
+	#register(name: Required<StoreName>): Promise<Registered> {
 		return this[runInStore](
 			Effect.gen(function* () {
 				return yield* (yield* Workspace).register(name.person);
@@ -325,13 +340,13 @@ export class Person extends Store<PersonServices> {
 	}
 
 	/**
-	 * Records whose store this is, with the last word on its pause, taking no calls for that moment, so
-	 * none lands on a store paused before it was made. `current` says whether what it was told is still
+	 * Records whose store this is, with what it was told as it registered, taking no calls for that
+	 * moment, so none lands on a store paused before it was made. `current` says whether what it was told is still
 	 * of this store.
 	 */
 	async #record(
 		name: Required<StoreName>,
-		word: KeptWord | null,
+		told: Registered,
 		current: () => boolean,
 	): Promise<void> {
 		// A throw while it runs alone resets the object, so a failure is handed out instead.
@@ -343,11 +358,8 @@ export class Person extends Store<PersonServices> {
 			try {
 				await runtime.runPromise(
 					Effect.gen(function* () {
-						if (word !== null) {
-							yield* (yield* PauseStore).set(word.pause, word.revision);
-						}
-
-						yield* (yield* IdentityStore).record(name);
+						yield* (yield* PauseStore).set(told.pause, told.revision);
+						yield* (yield* IdentityStore).record(name, told.removal);
 					}),
 				);
 
@@ -360,6 +372,7 @@ export class Person extends Store<PersonServices> {
 				);
 
 				this.#known.name = name;
+				this.#known.asked = true;
 
 				return undefined;
 			} catch (error) {
@@ -375,6 +388,7 @@ export class Person extends Store<PersonServices> {
 	protected override [forgetHook](): void {
 		this.#known.name = undefined;
 		this.#known.learning = undefined;
+		this.#known.asked = false;
 		this.#learning = undefined;
 	}
 

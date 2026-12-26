@@ -128,7 +128,7 @@ type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: Schema.Json };
 
 /**
  * What each person a stored ask's audience names was stamped with as it was shared with them
- * (`AskRecord.audienceEpochs`), by their id: a count of their departures, never served.
+ * (`AskRecord.audienceEpochs`), by their id: the number of their last removal, never served.
  */
 const Epochs = Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
 
@@ -1841,7 +1841,7 @@ export class MarkStore extends Context.Service<
 
 /**
  * Who a pass onto a thread's room admits there, beside whom it was issued to: the name they go by
- * in it, the groups and departures they were read with as it was issued (`Reading`), which their
+ * in it, the groups and the number of their last removal they were read with as it was issued (`Reading`), which their
  * access is read with again as the pass is spent, and how many pointer frames, and as many
  * selection frames, the room relays from their socket a second (`hz`), as the edge that asked for
  * the pass budgets it (`Budgets.roomHz`).

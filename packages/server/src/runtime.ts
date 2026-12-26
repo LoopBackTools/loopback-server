@@ -106,6 +106,12 @@ const END_MS = 10_000;
 /** What a store aborts with when what it was doing doesn't end, in time (`END_MS`) or without failing. */
 export const STUCK_REASON = "What this store was doing didn't end as it was erased: resetting it.";
 
+/**
+ * What came of emptying a store: it is empty (`emptied`); what must be done first failed (`failed`),
+ * or found it isn't to be emptied (`left`), and it carries on with all it had.
+ */
+export type Emptied = "emptied" | "failed" | "left";
+
 /** What emptying a store asks of it, each step in the order it runs. */
 export interface Emptying<R> {
 	/**
@@ -115,9 +121,12 @@ export interface Emptying<R> {
 	readonly stuck: (cause?: unknown) => void;
 	/**
 	 * What must be done while the store still holds its data, in the services handed to it, which are its
-	 * own: whether to go on. Answering false deletes nothing, and the store carries on in them.
+	 * own: whether to go on. Answering anything but `go` deletes nothing, and the store carries on in
+	 * them.
 	 */
-	readonly first: (runtime: ManagedRuntime.ManagedRuntime<R, never>) => Promise<boolean>;
+	readonly first: (
+		runtime: ManagedRuntime.ManagedRuntime<R, never>,
+	) => Promise<"go" | Exclude<Emptied, "emptied">>;
 	/** The storage is gone, and the services for the empty store aren't built yet. */
 	readonly emptied: () => void;
 }
@@ -128,7 +137,7 @@ export class StoreRuntime<R> {
 	readonly #build: () => ManagedRuntime.ManagedRuntime<R, never>;
 	readonly #start: (runtime: ManagedRuntime.ManagedRuntime<R, never>) => Promise<void>;
 	#current: ManagedRuntime.ManagedRuntime<R, never> | undefined;
-	#emptying: Promise<boolean> | undefined;
+	#emptying: Promise<Emptied> | undefined;
 
 	/**
 	 * The services `build` makes over the store's storage, and `start` gets ready, migrations included,
@@ -160,11 +169,11 @@ export class StoreRuntime<R> {
 	}
 
 	/**
-	 * While the store is being emptied, whether it will have been (`empty`); nothing at any other time.
+	 * While the store is being emptied, what comes of that (`empty`); nothing at any other time.
 	 * What outlives the services it ran in, as an alarm does, asks before it writes to the storage: an
 	 * emptied store keeps nothing, and one that couldn't be emptied keeps all it had.
 	 */
-	get emptying(): Promise<boolean> | undefined {
+	get emptying(): Promise<Emptied> | undefined {
 		return this.#emptying;
 	}
 
@@ -186,11 +195,11 @@ export class StoreRuntime<R> {
 	}
 
 	/**
-	 * Empties the store, and answers whether it did (`Emptying.first`). Asked again while it is being
-	 * emptied, it answers what comes of that. It takes at most `END_MS`, and then what `first` takes,
-	 * which the platform gives 30 seconds.
+	 * Empties the store, and answers what came of it (`Emptying.first`). Asked again while it is being
+	 * emptied, it answers what comes of that, whoever's steps those are. It takes at most `END_MS`,
+	 * and then what `first` takes, which the platform gives 30 seconds.
 	 */
-	empty(steps: Emptying<R>): Promise<boolean> {
+	empty(steps: Emptying<R>): Promise<Emptied> {
 		this.#emptying ??= this.#empty(steps).finally(() => {
 			this.#emptying = undefined;
 		});
@@ -198,7 +207,7 @@ export class StoreRuntime<R> {
 		return this.#emptying;
 	}
 
-	async #empty({ stuck, first, emptied }: Emptying<R>): Promise<boolean> {
+	async #empty({ stuck, first, emptied }: Emptying<R>): Promise<Emptied> {
 		const before = this.#current;
 		this.#current = undefined;
 
@@ -216,10 +225,12 @@ export class StoreRuntime<R> {
 		return this.#ctx.blockConcurrencyWhile(async () => {
 			const alone = this.#build();
 
-			if (!(await first(alone))) {
+			const next = await first(alone);
+
+			if (next !== "go") {
 				this.#current = alone;
 
-				return false;
+				return next;
 			}
 
 			await alone.dispose();
@@ -231,7 +242,7 @@ export class StoreRuntime<R> {
 			await this.#start(empty);
 			this.#current = empty;
 
-			return true;
+			return "emptied";
 		});
 	}
 }

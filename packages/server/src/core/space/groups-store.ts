@@ -1,6 +1,7 @@
 import type { Group } from "@loopbacktools/contract";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { RemovalLate } from "../domain/errors.ts";
 import { newGroupId } from "../domain/ids.ts";
 import { stored } from "./storage.ts";
 
@@ -14,8 +15,9 @@ const decodeGroups = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Arr
  * Persistence for the workspace's registry of its people's stores: each person whose store has
  * taken a call, so erasing the workspace erases theirs; whether that erasure has begun, after which
  * the registry takes no one new; who is being removed from the workspace, whom it takes back only
- * once their removal is done; and how many times each person has left it, which every share naming
- * them is stamped with. Storage failing is a defect.
+ * once their removal is done; and the number of each person's last removal (`departures`), which every
+ * share naming them is stamped with, and their store notes as it registers. Storage failing is a
+ * defect.
  */
 export class PeopleStore extends Context.Service<
 	PeopleStore,
@@ -24,11 +26,13 @@ export class PeopleStore extends Context.Service<
 		 * Adds a person unless the erasure has begun or they are being removed; one already registered
 		 * stays as they are. Then says whether it refused them, and whether it added them now: one
 		 * refused for the erasure may have been added just before it began, and is erased with
-		 * everyone it lists.
+		 * everyone it lists. It answers the number of their last removal, 0 for someone never removed.
 		 */
-		readonly register: (
-			person: string,
-		) => Effect.Effect<{ readonly refused: boolean; readonly added: boolean }>;
+		readonly register: (person: string) => Effect.Effect<{
+			readonly refused: boolean;
+			readonly added: boolean;
+			readonly removal: number;
+		}>;
 		/** Every person registered, in order of their ids. */
 		readonly list: Effect.Effect<ReadonlyArray<string>>;
 		/**
@@ -46,50 +50,57 @@ export class PeopleStore extends Context.Service<
 		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
 		readonly erasing: Effect.Effect<boolean>;
 		/**
-		 * Records that the person's removal has begun, once, whether or not they are registered, and
-		 * says whether they are: whether they have a store to erase. From then on nothing more is
-		 * written into the workspace for them or from them, and no one reaches their store, until it
-		 * is done (`endRemoval`). It counts as their leaving (`departures`): their count goes up by
-		 * one, from 0 for someone who has never left, unless no share has named them since they last
-		 * left, so a removal begun again, or a retry of one that is done, counts nothing more, as no
-		 * share could predate it that didn't predate the last. Every share stamped with their count
-		 * before this predates their leaving. It keeps with its mark the groups they are in as it
-		 * begins (`groups`), and answers the groups it keeps: beginning again answers those the first
-		 * run kept, though they have left them since, and one begun on code before this, which kept
-		 * none, those given. Beginning again says the same. It answers their count as it leaves it
-		 * (`epoch`): every share stamped below it predates this leaving, and none stamped with it
-		 * does.
+		 * The number a removal of the person goes by when its host names none: that of the one under
+		 * way, which it joins, or else the next above every number the store holds, written down as it
+		 * is given, so none is given twice.
+		 */
+		readonly removalOf: (person: string) => Effect.Effect<number>;
+		/**
+		 * Records that the person's removal numbered `removal` has begun, whether or not they are
+		 * registered, and says whether they are: whether they have a store to erase. From then on
+		 * nothing more is written into the workspace for them or from them, and no one reaches their
+		 * store, until it is done (`endRemoval`). It begins only with a number above their last removal's
+		 * (`departures`), or goes on where that very one is under way; one under way with a lower number
+		 * it takes over. Any other is late (`RemovalLate`) and changes nothing: it is over, and they may
+		 * be back. Every share stamped with a lower number predates their leaving, and none stamped with
+		 * this one does. It keeps with its mark the groups they are in as it begins (`groups`), and
+		 * answers the groups it keeps: beginning again answers those the first run kept, though they have
+		 * left them since, and one begun on code before this, which kept none, those given.
 		 */
 		readonly beginRemoval: (
 			person: string,
+			removal: number,
 			at: string,
 			groups: ReadonlyArray<string>,
-		) => Effect.Effect<{
-			readonly registered: boolean;
-			readonly groups: ReadonlyArray<string>;
-			readonly epoch: number;
-		}>;
+		) => Effect.Effect<
+			{ readonly registered: boolean; readonly groups: ReadonlyArray<string> },
+			RemovalLate
+		>;
 		/** Whether the person's removal has begun and isn't done. */
 		readonly removing: (person: string) => Effect.Effect<boolean>;
 		/** Those of `people` whose removal has begun and isn't done, each once, in order. */
 		readonly leaving: (people: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
 		/**
-		 * How many times each of `people` has left the workspace (`beginRemoval`), by their id: 0 for
-		 * someone who never has.
+		 * The number of each of `people`'s last removal (`beginRemoval`), by their id: 0 for someone
+		 * never removed.
 		 */
 		readonly epochs: (
 			people: ReadonlyArray<string>,
 		) => Effect.Effect<Readonly<Record<string, number>>>;
 		/**
 		 * For a share naming `people`, in one transaction: those whose removal has begun and isn't
-		 * done (`leaving`), whom it may not name, and how many times each other has left (`epochs`),
-		 * for the share to be stamped with. Each other is no longer away (`departures`), so their
-		 * next removal counts once more. Safe to run again.
+		 * done (`leaving`), whom it may not name, and the number of each other's last removal
+		 * (`epochs`), for the share to be stamped with. Safe to run again.
 		 */
 		readonly sharingWith: (people: ReadonlyArray<string>) => Effect.Effect<{
 			readonly leaving: ReadonlyArray<string>;
 			readonly epochs: Readonly<Record<string, number>>;
 		}>;
+		/**
+		 * Whether the person's removal numbered `removal` is still to be ended: false once it has been,
+		 * by another run of it. One a later removal has overtaken is late (`RemovalLate`).
+		 */
+		readonly stands: (person: string, removal: number) => Effect.Effect<boolean, RemovalLate>;
 		/** Ends the person's removal: they leave the registry, and its mark goes with them. */
 		readonly endRemoval: (person: string) => Effect.Effect<void>;
 	}
@@ -141,6 +152,24 @@ export class PeopleStore extends Context.Service<
 					return each;
 				});
 
+			/** The number of the person's last removal, begun or done: 0 for someone never removed. */
+			const lastOf = (person: string) =>
+				sql<{ readonly epoch: number }>`
+					SELECT epoch FROM departures WHERE person = ${person}
+				`.pipe(Effect.map(([last]) => last?.epoch ?? 0));
+
+			/** The highest number of anyone's removal, given or begun: 0 for none. */
+			const highest = sql<{ readonly highest: number }>`
+				SELECT MAX(
+					COALESCE((SELECT last FROM removal_numbers), 0),
+					COALESCE((SELECT MAX(epoch) FROM departures), 0)
+				) AS highest
+			`.pipe(Effect.map(([row]) => row?.highest ?? 0));
+
+			const late = Effect.flatMap(highest, (standing) =>
+				Effect.fail(new RemovalLate({ standing })),
+			);
+
 			return PeopleStore.of({
 				register: (person) =>
 					Effect.gen(function* () {
@@ -154,6 +183,7 @@ export class PeopleStore extends Context.Service<
 						return {
 							refused: (yield* begun) || (yield* removing(person)),
 							added: added.length > 0,
+							removal: yield* lastOf(person),
 						};
 					}).pipe(stored),
 				list: list.pipe(stored),
@@ -180,29 +210,49 @@ export class PeopleStore extends Context.Service<
 						)
 						.pipe(stored),
 				erasing: begun.pipe(stored),
-				beginRemoval: (person, at, groups) =>
+				removalOf: (person) =>
 					sql
 						.withTransaction(
 							Effect.gen(function* () {
+								if (yield* removing(person)) {
+									return yield* lastOf(person);
+								}
+
+								const next = (yield* highest) + 1;
+
+								yield* sql`
+									INSERT INTO removal_numbers (id, last) VALUES (1, ${next})
+									ON CONFLICT (id) DO UPDATE SET last = excluded.last
+								`;
+
+								return next;
+							}),
+						)
+						.pipe(stored),
+				beginRemoval: (person, removal, at, groups) =>
+					stored<
+						{ readonly registered: boolean; readonly groups: ReadonlyArray<string> },
+						RemovalLate
+					>(
+						sql.withTransaction(
+							Effect.gen(function* () {
+								const last = yield* lastOf(person);
+
+								if (removal < last || (removal === last && !(yield* removing(person)))) {
+									return yield* late;
+								}
+
 								const registered = yield* sql`SELECT 1 FROM people WHERE person = ${person}`;
 								yield* sql`
 									INSERT INTO removals (person, began_at, groups)
 									VALUES (${person}, ${at}, ${JSON.stringify(groups)})
 									ON CONFLICT (person) DO NOTHING
 								`;
-
-								// One more departure, unless they have been away since the last.
-								const [counted] = yield* sql<{ readonly epoch: number }>`
-									INSERT INTO departures (person, epoch, away) VALUES (${person}, 1, 1)
-									ON CONFLICT (person) DO UPDATE SET epoch = epoch + 1 - away, away = 1
-									RETURNING epoch
+								// `away` is for the code before this alone (0039).
+								yield* sql`
+									INSERT INTO departures (person, epoch, away) VALUES (${person}, ${removal}, 0)
+									ON CONFLICT (person) DO UPDATE SET epoch = excluded.epoch, away = 0
 								`;
-
-								if (counted === undefined) {
-									return yield* Effect.die(
-										new Error("A departure was counted, but no count came back."),
-									);
-								}
 
 								const [kept] = yield* sql<{ readonly groups: string | null }>`
 									SELECT groups FROM removals WHERE person = ${person}
@@ -211,11 +261,10 @@ export class PeopleStore extends Context.Service<
 								return {
 									registered: registered.length > 0,
 									groups: keptGroups(kept?.groups ?? null) ?? groups,
-									epoch: counted.epoch,
 								};
 							}),
-						)
-						.pipe(stored),
+						),
+					),
 				removing: (person) => removing(person).pipe(stored),
 				leaving: (people) => leaving(people).pipe(stored),
 				epochs: (people) => epochs(people).pipe(stored),
@@ -226,18 +275,20 @@ export class PeopleStore extends Context.Service<
 								const left = yield* leaving(people);
 								const others = [...new Set(people)].filter((person) => !left.includes(person));
 
-								if (others.length > 0) {
-									yield* sql`
-										UPDATE departures SET away = 0
-										WHERE away = 1
-											AND person IN (SELECT value FROM json_each(${JSON.stringify(others)}))
-									`;
-								}
-
 								return { leaving: left, epochs: yield* epochs(others) };
 							}),
 						)
 						.pipe(stored),
+				stands: (person, removal) =>
+					stored<boolean, RemovalLate>(
+						Effect.gen(function* () {
+							if ((yield* lastOf(person)) > removal) {
+								return yield* late;
+							}
+
+							return yield* removing(person);
+						}),
+					),
 				endRemoval: (person) =>
 					sql
 						.withTransaction(

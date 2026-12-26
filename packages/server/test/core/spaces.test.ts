@@ -313,15 +313,15 @@ describe("the core's spaces", () => {
 					expect(yield* madeFor(call, [space.seen, person.seen]), what).toEqual([undefined]);
 				}
 
-				// The workspace's mark that bo is leaving, and its end, then bo's rooms and their store.
+				// The removal's number, the mark that bo is leaving, bo's rooms, then their store, and its end.
 				yield* spaces.person(name, "bo", { id: "bo", groups: [] }).page("open", null, 1);
 
 				const removed = yield* madeFor(
-					spaces.removePerson(name, "bo", () => Effect.void),
+					spaces.removePerson(name, "bo", undefined, () => Effect.void),
 					[space.seen, person.seen],
 				);
 
-				expect(removed).toEqual([OURS_ALONE, OURS_ALONE, OURS_ALONE, OURS_ALONE]);
+				expect(removed).toEqual(Array.from({ length: 5 }, () => OURS_ALONE));
 
 				// Someone the workspace lists, so that erasing it reaches both kinds of store.
 				yield* ada.open({

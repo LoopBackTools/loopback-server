@@ -999,15 +999,18 @@ export const erase = Effect.fn("Inbox.erase")(function* (space: string) {
  * Removes a person from a workspace, erasing everything their agents raised there, their store and
  * its files, their picture, which they may have without a store, and what the workspace's store
  * holds of theirs, while their replies on other people's asks stay. Running it again finishes what a
- * failed run left; running it once it is done changes nothing.
+ * failed run left; running it once it is done changes nothing. It goes by the number its host gives
+ * it (`removal`), or one the workspace's store gives, and is `RemovalLate` where it came late
+ * (`StoreAccess.removePerson`).
  */
 export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 	space: string,
 	person: string,
+	removal?: number,
 ) {
 	const spaces = yield* Spaces;
 	const files = yield* Files;
-	yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
+	yield* spaces.removePerson(space, person, removal, (ref) => files.erase(ref));
 });
 
 /** A page that holds nothing, as a store being erased, or not yet made, answers a person's Your turn. */

@@ -152,6 +152,15 @@ export class ContentInvalid extends Schema.TaggedError<ContentInvalid>()("Conten
 export class SpaceErasing extends Schema.TaggedError<SpaceErasing>()("SpaceErasing", {}) {}
 
 /**
+ * A person's removal that came late to a store: its number is not above that of their last removal
+ * there, and no removal of that number is under way. It took nothing, or nothing more. `standing` is
+ * the highest number the store holds of anyone's removal, for one that is to begin to go above.
+ */
+export class RemovalLate extends Schema.TaggedError<RemovalLate>()("RemovalLate", {
+	standing: Schema.Int,
+}) {}
+
+/**
  * What a person is told when their own call is refused as `SpaceErasing`, with 401: their store can
  * no longer be reached, as their removal, or the workspace's erasure, is under way.
  */

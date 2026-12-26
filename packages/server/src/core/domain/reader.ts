@@ -11,7 +11,7 @@ import type { AskRecord } from "./ask.ts";
 
 /**
  * Who is reading, as a store reads them: their id and the groups they are in, and, when the
- * workspace's store reaches an owner's store for them, how many times they have left the workspace
+ * workspace's store reaches an owner's store for them, the number of their last removal from it
  * (`epoch`, `departures`), always given as a `Sharee`. The stores' own, which crosses only between
  * them: no answer, frame or change carries it.
  */
@@ -21,8 +21,8 @@ export interface Reading extends Me {
 
 /**
  * A reader the workspace's store reaches an owner's store for, as someone its asks may be shared
- * with: in the groups it found them in, and at how many times they have left the workspace as it
- * reaches it (`departures`). The count is required, so every path that reaches an owner's store for
+ * with: in the groups it found them in, and at the number of their last removal as it reaches
+ * it (`departures`). The number is required, so every path that reaches an owner's store for
  * a sharee reads it, and the owner's store holds them to it (`audienceFor`).
  */
 export interface Sharee extends Me {
@@ -39,10 +39,10 @@ export class StoreOwner extends Context.Service<StoreOwner, { readonly person: s
 
 /**
  * An ask's audience as `reader` is held to it: without them among its people when what they were
- * stamped with as it was shared with them (`audienceEpochs`) isn't how many times they have left
- * the workspace now (`Reading.epoch`), as when it was shared with them before they last left: that
- * share never reaches them again, whoever joins by their id after. A reader no count comes with, as
- * from a workspace's store on older code, which has counted no one leaving, is at 0. Only their own
+ * stamped with as it was shared with them (`audienceEpochs`) isn't the number of their last
+ * removal now (`Reading.epoch`), as when it was shared with them before they last left: that
+ * share never reaches them again, whoever joins by their id after. A reader no number comes with, as
+ * from a workspace's store on older code, which has numbered no removal, is at 0. Only their own
  * place in it is judged: no one else's changes what they may do.
  */
 export const audienceFor = (

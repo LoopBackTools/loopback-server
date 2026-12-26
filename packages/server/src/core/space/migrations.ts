@@ -789,6 +789,36 @@ export const MIGRATIONS = {
 			) WITHOUT ROWID
 		`;
 	}),
+	"0039_removal_numbers": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// The last number the workspace's store gave a removal whose host names none
+		// (`PeopleStore.removalOf`): one row, written as the first is given. Safe to run again. Rolled
+		// back, the code before neither reads nor writes it, and rolled forward again, the next is above
+		// what that code counted in `departures` too.
+		yield* sql`
+			CREATE TABLE IF NOT EXISTS removal_numbers (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				last INTEGER NOT NULL
+			)
+		`;
+		// `epoch` is the number of a person's last removal from here on, no more how many there were, and
+		// `away` is read by the code before alone, which doesn't raise `epoch` where it is 1. At 0 for
+		// everyone, as every row written from here on has it, that code raises it at each removal, so no
+		// share made before one ever reaches them again. The column goes a release later.
+		yield* sql`UPDATE departures SET away = 0 WHERE away <> 0`;
+
+		// The number of its person's last removal as a person's store registered
+		// (`IdentityStore.record`): null in the workspace's store, and in one that registered on code
+		// before this, which asks for it once it runs.
+		const held = yield* sql<{ readonly name: string }>`
+			SELECT name FROM pragma_table_info('identity') WHERE name = 'removal'
+		`;
+
+		if (held.length === 0) {
+			yield* sql`ALTER TABLE identity ADD COLUMN removal INTEGER`;
+		}
+	}),
 };
 
 /** The migrations as Effect's migrator runs them, those newer than the newest a store recorded. */

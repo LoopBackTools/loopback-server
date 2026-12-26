@@ -82,7 +82,7 @@ interface AskHead {
 	readonly audience: Audience;
 	/**
 	 * What each person `audience` names was stamped with as it was shared with them, by their id:
-	 * how many times they had left the workspace by then (`departures`). One shared it before they
+	 * the number of their last removal by then (`departures`). One shared it before they
 	 * last left may no longer see it as one of its people (`audienceFor`). The stores' own: no
 	 * answer, frame or change carries it.
 	 */

@@ -146,8 +146,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
 - **Removing a person.** A host whose member leaves, or is removed, calls
   `removePerson(space, person)` once their credentials no longer let them in, and everything their
   agents raised in the workspace goes, shared asks among them. The workspace's store first marks
-  their removal as begun (`beginRemoval`, a row in `removals`), in the same transaction counting
-  it as their leaving ("Stamps", under "An ask's audience"): from then on it registers them no
+  their removal as begun (`beginRemoval`, a row in `removals`), in the same transaction writing
+  down its number as that of their last (`departures`; "Which removal it is", below): from then on it registers them no
   more, no one reaches their store (an owner it names is no owner, 404, with no store made), their
   relay's batches and their marks are refused (`SpaceErasing`), and so is every sharee path of
   theirs, which checks the reader before it reaches an owner's store (`readerAllowed`): their read,
@@ -168,7 +168,7 @@ people's asks can share one: outside its store an ask is named by its owner and 
   their own principal (`u:<person>`) points at, leaving out an owner whose own removal has begun,
   and the core has each owner's store take them out of those asks' audiences (`removeSharee`),
   called as the owner and never making a store learn whose it is, and only where a share made
-  before the removal began names them: the call carries their count as the removal leaves it, and
+  before the removal began names them: the call carries the removal's number, and
   a share stamped with it or above, made with them once they are back, stands however late the
   call lands ("Stamps"). The change is the owner's, an
   `unshared` of `u:<person>` alone, relayed and heard on the owner's inboxes as any share undone
@@ -193,13 +193,13 @@ people's asks can share one: outside its store an ask is named by its owner and 
   no ask shared with them before the removal began is shared with them, however late its relay
   lands: once the removal is done, a call by that id is someone joining, whose store joins the
   registry with its first call, so from then on only the gate keeps a departed person out, but every
-  share made before the removal is stamped with the count of departures they had until it began. A
+  share made before the removal is stamped with a lower number than the removal's. A
   relay of one held back until after the removal ends, as by a workspace's store that didn't answer
   it the whole time, sets no pointer of theirs, and the owner's store takes them out of its audience
   as the removal would have; until it does, that store, which still names them, shows the ask to no
-  reader at their count, by id, on a page, in a reply or a file. The count is what guarantees it,
+  reader at their number, by id, on a page, in a reply or a file. The number is what guarantees it,
   not the timing of any relay: the core reads it with the check that refuses someone being removed,
-  in one transaction, so a share whose count was read before the removal began carries the count
+  in one transaction, so a share whose number was read before the removal began carries the one
   they had until then, whenever it is set. A JWT gate refuses a token without an `exp` that is a
   finite time. With its `maxLifetimeSeconds` set ("The ports"), it also refuses one without an
   `iat`, one issued to live longer than that, however little of it is left, and one whose `iat` is
@@ -220,6 +220,29 @@ people's asks can share one: outside its store an ask is named by its owner and 
   do, calls `removePerson` for whoever it took out: removing a token alone disconnects every socket
   and stops the token being let in, and leaves everything its agents raised, its shared asks still
   listed for the people they reach.
+- **Which removal it is.** A run of a removal can hang, be made again and done by another, and go on
+  once the person is back. So each removal has a number, whole and above 0, that rises within the
+  workspace, and what someone makes there notes the number of their last removal: their store as it
+  registers (`identity.removal`), and each share as its stamp. A removal takes only what noted a
+  lower number than its own. The workspace's store gives the number (`removalOf`), above every one it
+  holds, in a call of its own before `beginRemoval`: the core makes a call again whose answer it
+  lost, and a try that lands late then carries a number that is known, where one that drew its own
+  would remove someone who is back. While a removal of the same person is under way, that is its
+  number, so two at once do the same one, and either ends it. A host whose own store counts its
+  removals names the number instead, `removePerson(space, person, { removal })`, given in the write
+  that decides on it, which covers the way to the core as well: a call that only arrives once they
+  are back is late too. Without it a host looks whether they are still out right before it calls.
+  `beginRemoval` goes on where that very removal is under way, takes over one under way with a lower
+  number, and otherwise begins only with a number above their last. `endRemoval` ends its own alone,
+  and changes nothing where another run has. Either refuses any other as `RemovalLate`, with
+  `standing`, the highest number the store holds of anyone's removal, for the host's next to go
+  above. The store's rooms (`finishRooms`) and its erasure (`erase`) leave a store that noted the
+  removal's number or a higher (`goesWith`), and cut nothing short in it. A store that registered on
+  code before the number asks for it with its person's next call, once a wake until it is told, and
+  goes with any removal until then. The files kept for them note no number yet. Code before this
+  counts `departures.epoch` up by itself, but not where `away` is 1, so each row is written with 0:
+  taken back to it, it counts every removal, and taken forward again, the next number is above what
+  it counted.
 - **Pausing a person's asks.** A host that holds people to a limit calls `pause(space, people, revision)`
   with everyone it has read of a space at once: each paused until a time, in its own words, or carrying
   on. The workspace's store keeps the last word on each person (`pause_words`), by the revision its host
@@ -313,15 +336,16 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   not it has an end. The client pings each socket every 25
   seconds, and the platform answers without waking the store (`setWebSocketAutoResponse`). After two
   pings in a row with neither an answer nor a frame (`UNANSWERED_AT_MOST`) the client opens another, as
-  it does ahead of an end, or takes the one it opened for that, and goes on from its first frame. Whoever follows it hears of a drop
-  only where no other begins within ten seconds (`REPLACED_WITHIN_MS`). A first frame is heard only once
-  all of it is here, with the answers waiting behind it, so ten pings may pass before it comes
-  (`UNANSWERED_BEFORE_FIRST`): a page's megabytes over a slow line are no silence. A socket that never opens
-  counts as silent the same way, and a ticket that hasn't come within 30 seconds (`TICKET_WITHIN_MS`) is
-  asked for again, as a request over a connection that died may never be answered.
-  Messages' clients open no second connection, as each asks again from its cursor and is sent what
-  it missed, while a feed has no cursor and begins with a whole snapshot, which lets go of every
-  loaded page: so the two differ on purpose.
+  it does ahead of an end, or takes the one it opened for that, and goes on from its first frame.
+  Whoever follows it hears of a drop only where no other begins within ten seconds
+  (`REPLACED_WITHIN_MS`). A first frame is heard only once all of it is here, with the answers
+  waiting behind it, so ten pings may pass before it comes (`UNANSWERED_BEFORE_FIRST`): a page's
+  megabytes over a slow line are no silence. A socket that never opens counts as silent the same
+  way, and a ticket that hasn't come within 30 seconds (`TICKET_WITHIN_MS`) is asked for again, as a
+  request over a connection that died may never be answered. Messages' clients open no second
+  connection, as each asks again from its cursor and is sent what it missed, while a feed has no
+  cursor and begins with a whole snapshot, which lets go of every loaded page: so the two differ on
+  purpose.
 - **A change in someone's groups closes their workspace sockets.** Setting a group's members closes
   the workspace sockets of the people it added or removed, and removing a group those of everyone
   who was in it, with 4001 "Your groups changed." (`Host.regrouped`). Each reconnects holding the
@@ -406,7 +430,8 @@ and nothing routes to it by a ref of its own.
   thread the caller may not see is no thread (404), and a closed one has no room (409 `ask.closed`).
 - **A pass onto a room is an event ticket.** The store issues it (`roomTicket`) only to someone who
   may see the thread, kept by its hash for its minute in `event_tickets` with the thread, its kind
-  (`room`) and whom it admits: their name, the groups and departures they were read with, and the
+  (`room`) and whom it admits: their name, the groups and the number of their last removal
+  they were read with, and the
   rate their presence is held to (`hz`, below). Its
   owner asks their own store; a sharee asks through the workspace's store (`roomTicketTheirs`), which
   reads them in their groups, as `readTheirs` does, and asks for one only once it holds a pointer to
@@ -607,34 +632,32 @@ someone else's reply names them (`replies.ts`).
   and every pointer the batch moves are one transaction, so a removal never lands between them, and
   a batch that fails partway moves none. The relay is not the ask-events port: it runs whether or
   not the host gives that port.
-- **Stamps.** A share by name outlives no departure. The workspace's store counts each person's
-  departures (`departures`): `beginRemoval` adds one, from 0 for someone who has never left, unless
-  no share has named them since they last left, so a removal begun again, or a retry of one that is
-  done, counts nothing more, and `removePerson` stays safe to make again. Before it sets an audience
-  that names people, the core reads in one transaction of the workspace's store (`sharingWith`)
-  which of them is being removed, whom it refuses, and every other one's count, which ends their
-  being away; the owner's store stamps each person the audience names anew with it
-  (`audience_epochs`, JSON by person, beside `audience`), and one it named already keeps the stamp
-  it had, as leaving someone in an audience shares nothing with them anew. So a share whose count
-  was read before a removal began carries the count they had until then, whenever it is set. The
-  stamps are the stores' own: no answer, frame or recorded change carries them, and the contract
-  doesn't name them. The relay's head carries them (`epochs`, left out when the audience names no
-  one person), and `applyShares` sets `u:<person>` only for someone whose stamp is their count now;
-  anyone else it names it answers with the asks naming them so, and the owner's relay takes them out
-  of those audiences before it forgets the batch, as it does someone being removed, but only from an
-  ask that still stamps them as the batch carried it (`letGo`), so a share its owner unshared and
-  made anew with them while the batch was sent stands. Every path by which the workspace's store
-  reaches an owner's store for a sharee, a call or an inbox socket's first frame, reads the reader's
-  count there and hands it on beside their groups (`Sharee.epoch`, which `Owners` requires, so the
+- **Stamps.** A share by name outlives no departure. The workspace's store keeps the number of each
+  person's last removal (`departures`), which `beginRemoval` writes, 0 for someone never removed.
+  Before it sets an audience that names people, the core reads in one transaction of the workspace's
+  store (`sharingWith`) which of them is being removed, whom it refuses, and every other one's
+  number; the owner's store stamps each person the audience names anew with it (`audience_epochs`,
+  JSON by person, beside `audience`), and one it named already keeps the stamp it had, as leaving
+  someone in an audience shares nothing with them anew. So a share whose number was read before a
+  removal began carries the one they had until then, whenever it is set. The stamps are the stores'
+  own: no answer, frame or recorded change carries them, and the contract doesn't name them. The
+  relay's head carries them (`epochs`, left out when the audience names no one person), and
+  `applyShares` sets `u:<person>` only for someone whose stamp is their number now; anyone else it
+  names it answers with the asks naming them so, and the owner's relay takes them out of those
+  audiences before it forgets the batch, as it does someone being removed, but only from an ask that
+  still stamps them as the batch carried it (`letGo`), so a share its owner unshared and made anew
+  with them while the batch was sent stands. Every path by which the workspace's store reaches an
+  owner's store for a sharee, a call or an inbox socket's first frame, reads the reader's number
+  there and hands it on beside their groups (`Sharee.epoch`, which `Owners` requires, so the
   compiler finds a path that doesn't), and the owner's store counts them among an audience's people
-  only when their stamp in it is that count (`audienceFor`, the audience `permissionsOn` hands
+  only when their stamp in it is that number (`audienceFor`, the audience `permissionsOn` hands
   `permissionsOf` for every read there and every ask it serves), so a read by id, a reply, a file or
   a page never shows them a share made before they last left, even while its audience still names
-  them. A stamp or a count that isn't there is 0: an audience set before stamps stamps everyone 0,
+  them. A stamp or a number that isn't there is 0: an audience set before stamps stamps everyone 0,
   so someone who has left before gets no pointer and is let go; and a reader from a workspace's
-  store on older code, which has counted no one leaving, is at 0. Their removal's calls of the
-  owners' stores carry their count as the removal leaves it, which `beginRemoval` answers, and
-  `removeSharee` takes them out only of a share whose stamp is below it.
+  store on older code, which has numbered no removal, is at 0. Their removal's calls of the owners'
+  stores carry its number, and `removeSharee` takes them out only of a share whose stamp is below
+  it.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) is one scan of `shared` per principal the reader holds (`readerPrincipals`):
   their own, `u:<me>`, which holds only what others shared with them by name, as no ask points at
@@ -653,7 +676,7 @@ someone else's reply names them (`replies.ts`).
   merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
-  as them, holding the groups it found and their count of departures ("Stamps"); the owner's store
+  as them, holding the groups it found and the number of their last removal ("Stamps"); the owner's store
   applies the audience. An owner the workspace's registry doesn't hold (`people`) is no ask: its
   store is never reached, so a name a caller makes up never makes a store. A reply is never
   retried, a read is. The file is read from under the owner's store's ref.
@@ -1437,10 +1460,11 @@ a Workers Issue on the callee for every refusal. So every call of `Core` but `fe
 (`RAW_CALLS`) answers a value, the `ServiceResult` treaty (`@loopbacktools/server/log`):
 `{ rpc: 2, ok: true, data }`, `data` exactly what the call answers, contract refusals included, or
 `{ rpc: 2, ok: false, error }`, its code one of the core's closed list at revision 2,
-`StoreUnreachable`, `CallDied`, `CallInvalid` or `NotConfigured`, with fixed text, and a defect's
-`incident`, which the core's line names. `fetch` answers a socket's failures as responses: 503
-`core.retry_later`, with `Retry-After`, for a store that didn't answer, 500 `server.not_configured`
-for a core that can't run any call, and 500 `server.defect`, naming the incident, for a defect.
+`StoreUnreachable`, `CallDied`, `CallInvalid`, `NotConfigured` or `RemovalLate`, with fixed text, a
+defect's `incident`, which the core's line names, and a late removal's `standing`. `fetch` answers a
+socket's failures as responses: 503 `core.retry_later`, with `Retry-After`, for a store that didn't
+answer, 500 `server.not_configured` for a core that can't run any call, and 500 `server.defect`,
+naming the incident, for a defect.
 
 What crosses the binding is `CoreRpc` (`@loopbacktools/server/wire`): each call names `rpc`, the
 revision of the answer it reads, in its caller, or as a host's call's last argument, after every
@@ -1449,7 +1473,8 @@ adapter every caller reads a core through, `coreCalls` (`@loopbacktools/server/r
 a deployment's ports read it, which the architecture rules hold by file. The adapter names `rpc`,
 reads each answer (`answerOf`), and raises a failure in the caller as `CallFailed`, so every other
 module reads the core as `CoreCalls`, the call's value or a rejection, and none can drop a failure.
-It pages for a core's failure as the first alerted Worker to read it (see "Logging"). The core
+It pages for a core's failure as the first alerted Worker to read it (see "Logging"), but for a
+removal that came late, which is over and no one's fault. The core
 answers every caller at revision 2, the only one there is, and the adapter reads an answer naming no
 `rpc` as a defect, `CallDied`: a 0.10.0 core's, which the 0.11 line was the last to read.
 
@@ -1458,7 +1483,8 @@ A deployment that wraps its core call by call, as a router or a meter does, buil
 complete, since a binding's stub answers to every name. It makes a call again, after one that
 never answered (`StoreUnreachable`), only if it is in `REPEATABLE_CALLS`: a call whose second run,
 with the same arguments, changes nothing the first left and answers as the first did, but for a
-kept copy's `keepPicture`, which may be refused ("Pictures"). Each is made twice in
+kept copy's `keepPicture`, which may be refused ("Pictures"), and a `removePerson` that names its
+number, which is late once the first is done. Each is made twice in
 `test/core/calls.test.ts`, and so are the reply, the tickets and the group made, which aren't, to
 show what their second run changes.
 

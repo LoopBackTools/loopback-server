@@ -618,7 +618,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 			Promise.resolve(Exit.interrupt()));
 
 		// An erased board sets no alarm: it holds nothing for one.
-		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === true) {
+		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === "emptied") {
 			return;
 		}
 
@@ -671,7 +671,7 @@ export class Board extends DurableObject implements StoreStub<BoardOperation, Bo
 					socket.close(1000, "The board was erased.");
 				}
 
-				return true;
+				return "go";
 			},
 			emptied: () => {},
 		});

@@ -919,7 +919,7 @@ describe("an agent waiting across its person's removal", () => {
 		{
 			when: "while the removal is under way",
 			remove: async (space: string) => {
-				await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
+				await Effect.runPromise(spaceClientFor(space).beginRemoval("ada", 1));
 				await personStub(space, "ada").erase();
 			},
 			left: { people: [{ person: "ada" }], identity: [{ space: expect.any(String), person: "" }] },

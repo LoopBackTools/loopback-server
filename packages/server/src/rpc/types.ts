@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { PersonSettings, SettingsChange } from "@loopbacktools/contract";
 import type {
 	ActionInput,
@@ -944,6 +945,29 @@ export const eventsUpgrade = (
 };
 
 /**
+ * Which removal of a person a host's call is, by a number that rises with each one the host decides on
+ * in a space, a whole number above 0. It is named in an object, never bare: `rpc` stood in its place
+ * before there was one, and stands there still in an older caller's call.
+ */
+export interface Removal {
+	readonly removal: number;
+}
+
+/**
+ * What is wrong with the removal a host's call names, when it is an object that holds no whole number
+ * above 0: the host's bug, answered `CallInvalid`. It is read, not trusted, as RPC hands over whatever
+ * came. Anything but an object names none, as an older caller's `rpc` does (`removalNamed`).
+ */
+export const removalBug = (named: Removal | undefined): string | undefined =>
+	Predicate.isObject(named) && !(Number.isSafeInteger(named.removal) && named.removal > 0)
+		? "A removal is named by a whole number above 0, as { removal: number }."
+		: undefined;
+
+/** The number of the removal a host's call names, or none where it names none (`removalBug`). */
+export const removalNamed = (named: Removal | undefined): number | undefined =>
+	Predicate.isObject(named) ? named.removal : undefined;
+
+/**
  * Everything the core's `Core` entrypoint serves, as its callers read it: each call answers its value,
  * and fails with `CallFailed` (`@loopbacktools/server/log`) for what the core answered it failed
  * with, or rejects as the platform rejected it. What crosses the binding is `CoreRpc` (./wire.ts),
@@ -978,12 +1002,23 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * agents raised there goes, shared asks among them, with their store, its files, their picture,
 	 * their groups and the marks they made; the people their asks were shared with see those asks go;
 	 * and the sockets they hold are closed. Their replies on other people's asks stay. Call it once
-	 * their credentials no longer let them in. Safe to call again: a call that failed partway is
-	 * finished by the next. With the attention port given, the person's store hands the port its
+	 * their credentials no longer let them in, looking right before the call, as a removal takes whoever
+	 * is there as it arrives. Safe to call again: a call that failed partway is finished by the next.
+	 *
+	 * Whatever they do there notes the number of their last removal, and a removal takes only what noted
+	 * a lower one than its own, so a run that hangs and goes on once they are back takes nothing of
+	 * theirs since. The core gives each removal its number, and one that comes while another of the same
+	 * person is under way joins it. A host whose own store counts its removals names the number instead
+	 * (`removal`), given in the write that decides on it: then a call that only arrives once they are back
+	 * takes nothing either. Such a call fails with `RemovalLate` unless its number is above their last
+	 * removal's or is that of the one under way. It is over then, and what it was to take may not be
+	 * gone: if they are still out, remove them again with a number above the failure's `standing`.
+	 *
+	 * With the attention port given, the person's store hands the port its
 	 * hints before it goes, best effort, as an erase's stores do: the removal never fails or stops
 	 * for the port, and waits on it at most about 11 s.
 	 */
-	removePerson(space: string, person: string): Promise<void>;
+	removePerson(space: string, person: string, removal?: Removal): Promise<void>;
 	/**
 	 * A host's words on a space's people, each a person whose asks are paused (`Pause`) or, with
 	 * `null`, carry on where they left off, all read together at `revision`, a whole number its host
@@ -1206,19 +1241,21 @@ void everyCallListed;
 
 /**
  * The calls whose second run, with the same arguments, changes nothing the first left and answers as
- * the first did, but for the one keep named below, so a caller that never heard a call's answer, as
+ * the first did, but for the two named below, so a caller that never heard a call's answer, as
  * from a store that never answered (`StoreUnreachable`), may make it again. They are the reads; a
  * person's own snooze and archive and their undoing, which their store keeps as the first run left
  * them; renaming a group and setting its members; an agent's close of its ask, which a second close
  * finds closed as it said; the host's erasure and removal of a person, which a second run finds
  * done, and its words on their pauses, which a second run leaves as the first did; the revision and
  * readiness; an edge's build, which a second run finds met; and keeping a holder's picture and
- * removing their pictures, whose deletes a second run finds done. A keep naming what it held,
+ * removing their pictures, whose deletes a second run finds done. A removal its host doesn't number
+ * takes the next number each time, and nothing else. A keep naming what it held,
  * refused, is refused again with nothing else changed, and kept, finds what it held gone with the
  * rest and keeps again, unless it left a picture stored between the one kept and the one held,
  * which no keep deletes: the second run then counts it as stored since and is refused naming it,
- * deleting nothing (`keepPicture`). That is the one second run here that may answer otherwise, and
- * a caller reads its refusal as it reads any other. A picture's read is one of the reads.
+ * deleting nothing (`keepPicture`). A removal that named its number and was done is refused as late
+ * the second time, taking nothing (`RemovalLate`). Those are the second runs here that may answer
+ * otherwise, and a caller reads their refusal as it reads any other. A picture's read is one of the reads.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;

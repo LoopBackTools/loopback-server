@@ -58,7 +58,7 @@ export type FullArity<Args extends ReadonlyArray<unknown>> = Required<Args>["len
  */
 export const HOST_ARITY = {
 	erase: 1,
-	removePerson: 2,
+	removePerson: 3,
 	pause: 3,
 	attention: 2,
 	ready: 1,
@@ -105,12 +105,13 @@ const idsOf = (as: CallingAs, call: string): Fields => {
  * Pages for a failure a core answered, as `as` says, the first alerted Worker to read it: an error
  * for a defect, a setting or a bad call, which holds the failure's type and frames, so Workers Issues
  * raises it, and a warning for a store that didn't answer. Messages' `CoreBehind`, which ran nothing
- * and its caller tries again, is paged by nobody.
+ * and its caller tries again, and a removal that came late (`RemovalLate`), which is over, are paged by
+ * nobody.
  */
 export const page = (as: CallingAs, failed: CallFailed): void => {
 	const { error } = failed;
 
-	if (as.quiet === true || error.code === "CoreBehind") {
+	if (as.quiet === true || error.code === "CoreBehind" || error.code === "RemovalLate") {
 		return;
 	}
 

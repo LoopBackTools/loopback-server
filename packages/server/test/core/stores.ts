@@ -56,7 +56,7 @@ export const workspaceStub = (space: string) => exports.Space.getByName(space);
 
 /**
  * A person's store, called as the core Worker calls it: by default, as that person; or as the
- * workspace's store calls it for a sharee, with how many times they have left (`Reading.epoch`).
+ * workspace's store calls it for a sharee, with the number of their last removal (`Reading.epoch`).
  */
 export const personClientFor = (
 	space: string,
@@ -67,6 +67,13 @@ export const personClientFor = (
 /** The workspace's store, called as the core Worker calls it. */
 export const spaceClientFor = (space: string, reader: Me = ANYONE) =>
 	spaceClient(() => workspaceStub(space), envelope(reader, { space }));
+
+/**
+ * Begins the removal of `person` as the core does when its host names no number: with the one the
+ * workspace's store gives it, or that of the removal under way.
+ */
+export const begun = (workspace: ReturnType<typeof spaceClientFor>, person: string) =>
+	Effect.flatMap(workspace.removalOf(person), (removal) => workspace.beginRemoval(person, removal));
 
 /**
  * A store's newest open asks and its most recently closed, a page of each, as an inbox's first

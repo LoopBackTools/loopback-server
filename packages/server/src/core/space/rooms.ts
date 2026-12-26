@@ -16,6 +16,7 @@ import { askOwner } from "./asks.ts";
 import { RoomLeaves } from "./groups-store.ts";
 import { JobStreaks } from "./job-streaks.ts";
 import type { RoomLeave } from "./groups-store.ts";
+import { IdentityStore } from "./outbox-store.ts";
 import { eachOwner } from "./owners.ts";
 import { Host, Owners, Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
@@ -487,7 +488,7 @@ const handedOver = (request: Request, admit: AdmitPeer): Request => {
 /**
  * Admits a socket to a thread's room with a pass the store issued and has just spent, for `person`,
  * whom it was issued to, until their socket ends at `until` (`SocketEnd`): their access is read
- * again, in the groups and at the departures they were read with as it was issued (`RoomPass`),
+ * again, in the groups and at the number of their last removal they were read with as it was issued (`RoomPass`),
  * against the thread as it stands now (`permissionsOn`), so a pass issued before their access
  * changed admits them only to what they may do now. They must still see the thread, and may edit in
  * its room only if they may decide it. A thread gone or closed, or one they may no longer see,
@@ -710,11 +711,14 @@ export const roomClosed = Effect.fnUntraced(function* (askId: string) {
  * Every live room of the store's not yet finished, finished as its erasure begins, in a call of its
  * own before the one that erases it, which the core makes as the store's person: every socket in it
  * is closed (1000), and it is owed its deletion, as when its thread closes (`finishing`). A room that
- * can't finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`). Safe to
- * run again, finding them finished. Answers null, as JSON can.
+ * can't finish is owed its finish, and the erasure ends it all the same (`deleteEveryRoom`). A store
+ * that doesn't go with the removal numbered `removal`, its person being back, finishes none
+ * (`IdentityStore.goesWith`). Safe to run again, finding them finished. Answers null, as JSON can.
  */
-export const finishRooms = Effect.fn("Space.finishRooms")(function* () {
-	yield* Effect.forEach(yield* (yield* Rooms).liveOf(), finishing, { discard: true });
+export const finishRooms = Effect.fn("Space.finishRooms")(function* (removal?: number) {
+	if (yield* (yield* IdentityStore).goesWith(removal)) {
+		yield* Effect.forEach(yield* (yield* Rooms).liveOf(), finishing, { discard: true });
+	}
 
 	return null;
 });

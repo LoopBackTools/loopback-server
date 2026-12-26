@@ -224,16 +224,25 @@ export class SpaceUnreachable extends Schema.TaggedError<SpaceUnreachable>()("Sp
 	}
 }
 
+/**
+ * What a person's store is told as it registers with the workspace's store, and keeps: the last word
+ * on its pause, no pause at revision 0 where none was said, and the number of its person's last
+ * removal, 0 for someone never removed. A store on code before the number reads the word alone.
+ */
+export interface Registered extends KeptWord {
+	readonly removal: number;
+}
+
 /** What a person's store reaches of its workspace's store. */
 export class Workspace extends Context.Service<
 	Workspace,
 	{
 		/**
-		 * Adds the person to the workspace's registry of its people's stores, and answers the last word
-		 * on them, if there has been one. Safe to send again. Refused once the workspace's erasure has
-		 * begun.
+		 * Adds the person to the workspace's registry of its people's stores, and answers what their
+		 * store keeps from then on (`Registered`). Safe to send again. Refused once the workspace's
+		 * erasure has begun, and while the person is being removed.
 		 */
-		readonly register: (person: string) => Effect.Effect<KeptWord | null, SpaceErasing>;
+		readonly register: (person: string) => Effect.Effect<Registered, SpaceErasing>;
 		/**
 		 * Moves the pointers of the person's asks named to where each now stands, and answers whom they
 		 * name that it set no pointer for, being removed or shared them before they last left, each
@@ -310,7 +319,7 @@ export interface IssuedTicket {
 
 /**
  * How the workspace's store reaches its people's stores: each by its person, read as `reader`, with
- * how many times the reader has left the workspace (`Sharee.epoch`), which the owner's store holds
+ * the number of the reader's last removal (`Sharee.epoch`), which the owner's store holds
  * them to.
  */
 export class Owners extends Context.Service<

@@ -628,9 +628,21 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 	 * before it takes another request. An agent waiting on an ask it held has its wait socket closed,
 	 * and when it reconnects is refused as `SpaceErasing` while the store can't learn whose it is, as
 	 * while its person's removal is under way, or finds the ask gone.
+	 *
+	 * With the number of its person's removal (`removal`), a store that noted it or a higher is left as
+	 * it is (`IdentityStore.goesWith`): that run of the removal is late, and they are back. It
+	 * is asked twice. First while it serves, so nothing of theirs is cut short; and again once nothing
+	 * else runs in it, as another run may have erased it meanwhile, and they have come back.
 	 */
-	async erase(): Promise<void> {
+	async erase(removal?: number): Promise<void> {
 		const { rooms } = this.#kind;
+		const goes = Effect.flatMap(IdentityStore, (identity) => identity.goesWith(removal));
+		const asked = await this.#runtime.current?.runPromiseExit(goes);
+
+		// One that couldn't tell, as another erasure ended what it ran in, is asked again below.
+		if (asked !== undefined && Exit.isSuccess(asked) && !asked.value) {
+			return;
+		}
 
 		if (rooms !== undefined) {
 			await this.#runtime.current?.runPromiseExit(rooms.beforeErase);
@@ -639,7 +651,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 		const drained = await this.#drain();
 		let undrained: (() => void) | undefined;
 
-		const erased = await this.#runtime.empty({
+		const came = await this.#runtime.empty({
 			stuck: (cause) => {
 				write.error(
 					EVENTS.eraseStuck,
@@ -649,6 +661,10 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 				);
 			},
 			first: async (runtime) => {
+				if (!(await runtime.runPromise(goes))) {
+					return "left";
+				}
+
 				undrained = await this.#undrained(runtime, drained);
 
 				// Its rooms' sockets and storage are theirs, which its own deletion is not sure to end.
@@ -662,7 +678,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 						ended.cause,
 					);
 
-					return false;
+					return "failed";
 				}
 
 				// One closing or closed already is left as it is, as `close` leaves it.
@@ -672,7 +688,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 
 				this.#inboxes.forget();
 
-				return true;
+				return "go";
 			},
 			emptied: () => {
 				// Only now are they dropped: an erasure that fails before this keeps them for its next run.
@@ -682,13 +698,22 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			},
 		});
 
-		// Thrown once the store takes calls again, so the failure leaves it as it was, and running. What
-		// it was doing was cut short, so its alarm runs soon, whatever that was to set it for.
-		if (!erased) {
-			this.#alarm = this.#newAlarm();
-			await Effect.runPromise(this.#alarm.retry());
+		if (came === "emptied") {
+			return;
+		}
+
+		// What it was doing was cut short, so its alarm runs soon, whatever that was to set it for.
+		this.#alarm = this.#newAlarm();
+		await Effect.runPromise(this.#alarm.retry());
+
+		// Thrown once the store takes calls again, so the failure leaves it as it was, and running.
+		if (came === "failed") {
 			throw new Error("This store couldn't be erased whole, so it erased nothing. Try again.");
 		}
+
+		// Left by the steps of the erasure that ran, which may have been another's, with a lower number:
+		// this one asks for itself.
+		await this.erase(removal);
 	}
 
 	/**
@@ -979,7 +1004,7 @@ export abstract class Store<R = never> extends DurableObject implements StoreRpc
 			Effect.andThen(this[readyHook](), () => this.#alarm.fire()),
 		) ?? Promise.resolve(Exit.interrupt()));
 
-		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === true) {
+		if (Exit.isSuccess(exit) || (await this.#runtime.emptying) === "emptied") {
 			return;
 		}
 

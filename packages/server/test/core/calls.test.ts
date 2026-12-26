@@ -72,6 +72,18 @@ const rowsIn = async (space: string) => ({
 	ben: await rowsOf(personStub(space, "ben")),
 });
 
+type Rows = Awaited<ReturnType<typeof rowsIn>>;
+
+/** The rows once ada has been removed again: each removal its host doesn't number takes the next number. */
+const removedAgain = (rows: Rows): Rows => ({
+	...rows,
+	workspace: {
+		...rows.workspace,
+		departures: [{ person: "ada", epoch: 2, away: 0 }],
+		removal_numbers: [{ id: 1, last: 2 }],
+	},
+});
+
 /** Sends on whatever each person's store has queued for the workspace's, so no row is mid-move as they're read. */
 const settle = async (space: string) => {
 	for (const person of PEOPLE) {
@@ -89,6 +101,8 @@ type Answered =
 interface Twice {
 	readonly of: string;
 	readonly given: (space: string) => Promise<() => Promise<Answered>>;
+	/** The rows as a second run of a repeatable call leaves them, where it counts itself: as they were, otherwise. */
+	readonly counted?: (rows: Rows) => Rows;
 }
 
 /**
@@ -508,6 +522,7 @@ const CASES: Cases = {
 
 				return () => core().removePerson(space, "ada");
 			},
+			counted: removedAgain,
 		},
 		{
 			of: "of someone an ask is shared with by name",
@@ -532,6 +547,7 @@ const CASES: Cases = {
 
 				return () => core().removePerson(space, "ada");
 			},
+			counted: removedAgain,
 		},
 	],
 	attention: [
@@ -749,7 +765,7 @@ describe("a call the core says is safe to make again", () => {
 			const { first, second, once, again } = await madeTwice(each);
 
 			expect(second).toEqual(first);
-			expect(again).toEqual(once);
+			expect(again).toEqual(each.counted?.(once) ?? once);
 		},
 	);
 });

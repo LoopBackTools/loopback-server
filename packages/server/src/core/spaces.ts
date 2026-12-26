@@ -9,6 +9,7 @@ import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
 import { EDGE_BUILD_HEADER } from "../rpc/types.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
+import type { RemovalLate } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import { eachOwner } from "./space/owners.ts";
 import type { Person } from "./space/person.ts";
@@ -219,12 +220,19 @@ export interface StoreAccess {
 	 * of it done and the asks shared with them taken out of their audiences, and `alongside` run
 	 * with their ref, for the picture a host may have kept of theirs: no store is reached or made
 	 * for them.
+	 *
+	 * It goes by `removal`, the number its host gives it, or one the workspace's store gives where the
+	 * host names none (`PeopleStore.removalOf`), asked for in a step of its own: each step is made again
+	 * when its answer is lost, and a late one is known by its number. It is `RemovalLate` where a later
+	 * removal of theirs has begun, or this very one has ended before it began here: what is theirs since
+	 * stays.
 	 */
 	readonly removePerson: (
 		space: string,
 		person: string,
+		removal: number | undefined,
 		alongside: (ref: string) => Effect.Effect<void>,
-	) => Effect.Effect<void>;
+	) => Effect.Effect<void, RemovalLate>;
 	/**
 	 * The same stores, each call to one carrying `edgeBuild`, the build of the edge whose call the
 	 * core is running, as the caller named it (`Caller.edgeBuild`): a store that meets a later edge
@@ -334,15 +342,15 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 			 * abort the finish. A store erased before, which doesn't know whose it is, refuses the first
 			 * as `SpaceErasing` and holds no room. Each is safe to run again, as the erasure is.
 			 */
-			const erasePerson = (space: string, person: string) =>
+			const erasePerson = (space: string, person: string, removal?: number) =>
 				Effect.andThen(
 					personOf(space, person, { id: person, groups: [] }, false)
-						.finishRooms()
+						.finishRooms(removal)
 						.pipe(
 							Effect.asVoid,
 							Effect.catchTag("SpaceErasing", () => Effect.void),
 						),
-					callSpace((options) => personStub(space, person, options).erase(), true),
+					callSpace((options) => personStub(space, person, options).erase(removal), true),
 				);
 
 			return Spaces.of({
@@ -502,6 +510,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 				removePerson: Effect.fn("Spaces.removePerson")(function* (
 					space: string,
 					person: string,
+					removal: number | undefined,
 					alongside: (ref: string) => Effect.Effect<void>,
 				) {
 					const workspace = spaceClient(
@@ -509,12 +518,13 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 						envelope(NO_READER, { space }),
 					);
 
-					const { registered, sharedWith, epoch } = yield* workspace.beginRemoval(person);
+					const number = removal ?? (yield* workspace.removalOf(person));
+					const { registered, sharedWith } = yield* workspace.beginRemoval(person, number);
 
 					// An owner's store erased with its owner, which doesn't know whose it is, holds none.
 					yield* eachOwner(sharedWith, new Set(), UNSHARING, (owner, ids) =>
 						personOf(space, owner, { id: owner, groups: [] }, false)
-							.removeSharee(person, ids, epoch)
+							.removeSharee(person, ids, number)
 							.pipe(
 								Effect.asVoid,
 								Effect.catchTag("SpaceErasing", () => Effect.void),
@@ -522,12 +532,12 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					);
 
 					if (registered) {
-						yield* erasePerson(space, person);
+						yield* erasePerson(space, person, number);
 					}
 
 					// Whether or not they have a store, their host may have kept a picture of theirs.
 					yield* alongside(refOf(space, person));
-					yield* workspace.endRemoval(person);
+					yield* workspace.endRemoval(person, number);
 				}),
 				calledThrough: (edgeBuild) => reaching({ ...version, edgeBuild }),
 			});

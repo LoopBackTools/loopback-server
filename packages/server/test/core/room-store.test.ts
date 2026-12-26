@@ -632,7 +632,7 @@ describe("a thread's room as access changes", () => {
 		try {
 			expect(
 				Exit.isFailure(
-					await Effect.runPromiseExit(spaceClientFor(space, AS_ADA).beginRemoval("bo")),
+					await Effect.runPromiseExit(spaceClientFor(space, AS_ADA).beginRemoval("bo", 1)),
 				),
 			).toBe(true);
 		} finally {
@@ -941,7 +941,7 @@ describe("a thread's room as access changes", () => {
 		await sharedWithBosGroup(space, ada, askId);
 		const bo = await enter(await boTicket(space, askId));
 
-		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo"));
+		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo", 1));
 
 		expect(await bo.closed).toBe(4001);
 	});
@@ -953,7 +953,7 @@ describe("a thread's room as access changes", () => {
 		await drain(personStub(space, "ada"), "relay");
 		const bo = await enter(await boTicket(space, askId));
 
-		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo"));
+		await run(spaceClientFor(space, AS_ADA).beginRemoval("bo", 1));
 
 		expect(await closedWithin(bo.closed)).toBe(4001);
 	});
@@ -968,7 +968,9 @@ describe("a thread's room as access changes", () => {
 		refuseLeavingRooms(space);
 
 		try {
-			expect(Exit.isFailure(await Effect.runPromiseExit(workspace.beginRemoval("bo")))).toBe(true);
+			expect(Exit.isFailure(await Effect.runPromiseExit(workspace.beginRemoval("bo", 1)))).toBe(
+				true,
+			);
 			expect(await inbox.closed).toBe(4001);
 
 			const groups = await run(workspace.listGroups());
@@ -977,7 +979,7 @@ describe("a thread's room as access changes", () => {
 			answerLeavingRooms(space);
 		}
 
-		await run(workspace.beginRemoval("bo"));
+		await run(workspace.beginRemoval("bo", 1));
 
 		expect(await bo.closed).toBe(4001);
 	});
@@ -1618,6 +1620,27 @@ describe("a thread's room as the thread moves", () => {
 
 		expect(roomEnds.slice(from)).toEqual(["finish", "remove"]);
 		expect(await heldIn(stub, askId)).toEqual([]);
+	});
+
+	it("finishes no room for a removal from before its person came back, and does for the next", async () => {
+		const { ada, stub } = fresh();
+		const askId = await review(ada);
+		const socket = await adaEnters(ada, askId);
+		const from = roomEnds.length;
+		// As a store that registered once its person was back from the removal numbered 1.
+		await runInDurableObject(stub, (_object, { storage }) => {
+			storage.sql.exec("UPDATE identity SET removal = 1");
+		});
+
+		await run(ada.finishRooms(1));
+
+		expect(roomEnds.slice(from)).toEqual([]);
+		expect(socket.socket.readyState).toBe(WebSocket.READY_STATE_OPEN);
+
+		await run(ada.finishRooms(2));
+
+		expect(roomEnds.slice(from)).toEqual(["finish"]);
+		expect(await socket.closed).toBe(1000);
 	});
 
 	it("ends a room it can't finish as the store is erased, deleting it: its documents gone and its socket closed", async () => {

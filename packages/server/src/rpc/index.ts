@@ -47,6 +47,7 @@ export {
 	notConfiguredOf,
 	type NotRecorded,
 	type Read,
+	type RemovalLate,
 	RPC_FLOOR,
 	RPC_REVISION,
 	type RpcRevision,

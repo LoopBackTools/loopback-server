@@ -12,6 +12,7 @@ import {
 	ReplyInvalid,
 	ReplyTooLarge,
 	SnoozeInvalid,
+	RemovalLate,
 	SpaceErasing,
 	SpacePaused,
 	TicketInvalid,
@@ -54,8 +55,8 @@ export interface Caller {
  * What every call to a store carries beside its arguments: the code's version, who is reading, and
  * the store the caller meant. A person's store learns from it whose store it is, on its first call,
  * and refuses as a defect a call meant for anyone else's. A call by ref, which knows no name, says
- * none. The workspace's store reaching an owner's store for a sharee says too how many times they
- * have left the workspace (`Reading.epoch`).
+ * none. The workspace's store reaching an owner's store for a sharee says too the number of their
+ * last removal (`Reading.epoch`).
  */
 export interface CallEnvelope extends Caller {
 	readonly reader: Reading;
@@ -146,6 +147,7 @@ export const SpaceFailure = Schema.Union([
 	UploadExpired,
 	UploadRejected,
 	SpaceErasing,
+	RemovalLate,
 	SpacePaused,
 	TooManyGroups,
 	WorkspaceGroupsFull,
@@ -208,7 +210,7 @@ export interface StoreStub {
  * (SC-RPC-4).
  */
 export interface StoreRpc extends StoreStub {
-	erase(): Promise<void>;
+	erase(removal?: number): Promise<void>;
 }
 
 /** A table of operations, each an Effect a store runs. */
@@ -261,17 +263,17 @@ export const openSpace = spaces.open;
 
 /**
  * A typed client builder for one kind of store, over its operations table: `idempotent` names the
- * operations that are safe to run twice. Each client is for one store, reached through `stub`, made with the options each call is
- * sent with, and every call carries `envelope`. Each call is decoded back into the operation's own
- * success value or tagged error. A call the object never answered is tried again on a fresh stub
- * when the operation is safe to run twice and the refusal is retryable: marked so by Cloudflare, as
- * it advises, or a reset, by a deploy or by the store's own restart onto newer code. Otherwise, and
- * always when the object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused
- * as `Outdated` ran nothing, so it is tried again whatever it is, until the store is on the new
- * code; one it still refuses so once the tries are spent was never answered on its merits, and is
- * `SpaceUnreachable` too. `Refusal` is a failure the store may answer any call with, beyond the
- * operation's own: a person's store refuses every call as `SpaceErasing` while it can't learn whose
- * it is.
+ * operations that are safe to run twice. Each client is for one store, reached through `stub`,
+ * made with the options each call is sent with, and every call carries `envelope`. Each call is
+ * decoded back into the operation's own success value or tagged error. A call the object never
+ * answered is tried again on a fresh stub when the operation is safe to run twice and the refusal
+ * is retryable: marked so by Cloudflare, as it advises, or a reset, by a deploy or by the store's
+ * own restart onto newer code. Otherwise, and always when the object is overloaded, it is a
+ * defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran nothing, so it is tried
+ * again whatever it is, until the store is on the new code; one it still refuses so once the tries
+ * are spent was never answered on its merits, and is `SpaceUnreachable` too. `Refusal` is a
+ * failure the store may answer any call with, beyond the operation's own: a person's store refuses
+ * every call as `SpaceErasing` while it can't learn whose it is.
  */
 export const storeClient =
 	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
@@ -415,6 +417,7 @@ export const spaceClient = storeClient(
 		"ready",
 		"edgeBuild",
 		"beginErase",
+		"removalOf",
 		"beginRemoval",
 		"endRemoval",
 		"sharingWith",

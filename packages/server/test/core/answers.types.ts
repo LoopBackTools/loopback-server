@@ -94,10 +94,14 @@ const undeclared: NewerThan<Omit<CoreRpc0114, "attention">, never> = true;
 // @ts-expect-error The 0.11.4 core has `pause`, which this list names as newer.
 const misnamed: NewerThan<CoreRpc0114, "pause"> = true;
 
-/** Every host call is one the 0.11.4 core has, so the list of those newer than it is empty. */
+/**
+ * Every host call is one the 0.11.4 core has, so the list of those newer than it is empty. That core
+ * reads `rpc` where a removal's number now stands, as its third argument: it reads an object there as
+ * no revision, so it removes them by no number and answers as it answers a caller that names none.
+ */
 const positions0114: HostPositions<CoreRpc0114, never> = {
 	erase: true,
-	removePerson: true,
+	removePerson: 2,
 	pause: true,
 	attention: true,
 	ready: true,

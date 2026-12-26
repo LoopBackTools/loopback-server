@@ -20,22 +20,33 @@ import { TicketStore } from "./store.ts";
  */
 
 /**
+ * The number a removal of the person goes by when its host names none (`PeopleStore.removalOf`): asked
+ * for in a call of its own, before the one that begins it. That one is made again when its answer is
+ * lost, and a try of it that lands once the person is back is late by the number it carries; one that
+ * drew its own as it landed would remove them.
+ */
+export const removalOf = Effect.fn("Space.removalOf")(function* (person: string) {
+	return yield* (yield* PeopleStore).removalOf(person);
+});
+
+/**
  * Begins removing the person from the workspace, whether or not the registry holds them, as an
  * admin can put someone in a group before they ever open Loopback; and answers whether it does,
  * which is whether they have a store to erase (`registered`): their files are erased either way, as
  * their host may have kept a picture of theirs; the asks shared with them by name whose owners'
- * stores must take them out of their audiences (`sharedWith`); and their count of departures as it
- * leaves it (`epoch`), below which each of those stores takes them out of a share's audience, and
- * not at it, so a call of theirs that lands late leaves a share made with them since. It marks
- * them first and counts their leaving (`PeopleStore.beginRemoval`), so from then on nothing is
+ * stores must take them out of their audiences (`sharedWith`). Each of those stores takes them out of
+ * a share stamped with a lower number than `removal`, and of none stamped with it, so a call of theirs
+ * that lands late leaves a share made with them since. One that is late itself does nothing at all
+ * (`RemovalLate`). It marks
+ * them first, under the removal's number (`PeopleStore.beginRemoval`), so from then on nothing is
  * shared from them or marked by them, nothing is shared with them anew (the core refuses a share
  * naming them, and a relay naming them sets no pointer of theirs and has its owner's store let them
  * go: `sharingWith`, `applyShares`), no one reaches their store and their store can't join the
- * registry; and no share made before it, stamped with the count they had until then, ever reaches
+ * registry; and no share made before it, stamped with the number they had until then, ever reaches
  * them again, however late its relay lands, even after the removal is done and someone has joined
  * by their id: its relay sets no pointer of theirs and has its owner's store let them go, and the
- * owner's store shows it to no reader whose count isn't its stamp (`audienceFor`). Then, in one
- * transaction, drops every pointer to their asks, every mark they made or that sits on their asks,
+ * owner's store shows it to no reader whose number isn't its stamp (`audienceFor`). In the same
+ * transaction it drops every pointer to their asks, every mark they made or that sits on their asks,
  * and their place in every group, forgets the word on whether their asks are paused, voids every
  * pass onto its event socket issued them and not yet spent, which no gate would check again, and
  * reads every ask their own principal (`u:<person>`) holds a pointer to, of an owner whose store
@@ -54,21 +65,25 @@ import { TicketStore } from "./store.ts";
  * by the groups the mark kept, and closes them again. Safe to run again: a run after one that
  * stopped partway finds what is left.
  */
-export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
+export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (
+	person: string,
+	removal: number,
+) {
 	const registry = yield* PeopleStore;
+	const at = yield* now;
 
-	// The groups they are in as it begins are kept with its mark, so a run of it after one that
-	// stopped, once they had left them, finds the threads whose rooms they may be in by a group.
-	const { registered, groups, epoch } = yield* registry.beginRemoval(
-		person,
-		yield* now,
-		yield* (yield* GroupStore).groupsOf(person),
-	);
-
-	const paused = yield* pauseInForce(person);
-
-	const { dropped, sharedWith } = yield* transaction(
+	const { registered, groups, paused, dropped, sharedWith } = yield* transaction(
 		Effect.gen(function* () {
+			// The groups they are in as it begins are kept with its mark, so a run of it after one that
+			// stopped, once they had left them, finds the threads whose rooms they may be in by a group.
+			const begun = yield* registry.beginRemoval(
+				person,
+				removal,
+				at,
+				yield* (yield* GroupStore).groupsOf(person),
+			);
+
+			const pause = yield* pauseInForce(person);
 			const shared = yield* SharedStore;
 			const pointers = yield* shared.dropOwner(person);
 			yield* (yield* SharedMarkStore).forget(person);
@@ -96,7 +111,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 				({ owner }) => reachable.get(owner) === true,
 			);
 
-			return { dropped: pointers, sharedWith: named };
+			return { ...begun, paused: pause, dropped: pointers, sharedWith: named };
 		}),
 	);
 
@@ -138,14 +153,14 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 		]),
 	);
 
-	return { registered, sharedWith, epoch };
+	return { registered, sharedWith };
 });
 
 /**
  * What the core reads before it shares an ask with `people`, in one transaction: those whose
  * removal from the workspace has begun and isn't done (`leaving`), each once, in order, with whom
  * it shares no ask (`audience.unknown_person`), as the asks shared with them are being taken out
- * of their audiences; and how many times each other has left the workspace (`epochs`), which the
+ * of their audiences; and the number of each other's last removal (`epochs`), which the
  * owner's store stamps the share with, so a removal that begins after this read leaves the share
  * one made before it (`PeopleStore.sharingWith`). Safe to run again.
  */
@@ -160,26 +175,32 @@ export const sharingWith = Effect.fn("Space.sharingWith")(function* (
  * name have been taken out of their owners' audiences: they leave every group a change made
  * meanwhile put them back in, every pointer of their own principal goes, those whose owners'
  * unshares the relay hasn't carried yet among them, and then they leave the registry, its mark
- * going with them. Their count of departures stays (`departures`). If they join again, their store
+ * going with them. The number of their last removal stays (`departures`). If they join again, their store
  * starts empty and no ask shared with them before the removal began is shared with them: one the
  * removal reached is out of its audience, and one whose relay lands only after this is stamped
- * with a count older than theirs, so it sets no pointer of theirs and its owner's store lets them
- * go, and that store shows it to no reader at their count meanwhile (docs/architecture.md,
- * "Removing a person"). Safe to run again.
+ * with a lower number than theirs, so it sets no pointer of theirs and its owner's store lets them
+ * go, and that store shows it to no reader of their number meanwhile (docs/architecture.md,
+ * "Removing a person"). It ends the removal numbered `removal` alone: one another run of it has ended
+ * changes nothing, as they may be back, and one a later removal has overtaken is late
+ * (`RemovalLate`). Safe to run again.
  */
-export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
+export const endRemoval = Effect.fn("Space.endRemoval")(function* (
+	person: string,
+	removal: number,
+) {
 	yield* transaction(
 		Effect.gen(function* () {
 			const registry = yield* PeopleStore;
-			// They have nothing here from now on; a removal ended again finds them gone, and says nothing.
-			const ending = yield* registry.removing(person);
+
+			if (!(yield* registry.stands(person, removal))) {
+				return;
+			}
+
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* SharedStore).dropPrincipal(personPrincipal(person));
 			yield* registry.endRemoval(person);
-
-			if (ending) {
-				yield* attentionDue([person]);
-			}
+			// They have nothing here from now on.
+			yield* attentionDue([person]);
 		}),
 	);
 

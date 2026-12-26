@@ -15,8 +15,21 @@ export class IdentityStore extends Context.Service<
 	IdentityStore,
 	{
 		readonly read: Effect.Effect<Option.Option<StoreName>>;
-		/** Records the store's name, unless one is recorded already. */
-		readonly record: (name: StoreName) => Effect.Effect<void>;
+		/**
+		 * Records the store's name, unless one is recorded already, and notes with a person's the number
+		 * of their last removal as their store registered (`Registered.removal`), unless it noted one.
+		 * In no transaction: a store that stopped between the two noted none, and registers again.
+		 */
+		readonly record: (name: StoreName, removal?: number) => Effect.Effect<void>;
+		/** Whether the store noted a removal's number: one that registered on code before it hasn't. */
+		readonly noted: Effect.Effect<boolean>;
+		/**
+		 * Whether the store goes with its person's removal numbered `removal`: it noted a lower number,
+		 * or none, or knows no name. One that noted that number or a higher is that of someone who is
+		 * back, and a run of the removal still going has no more to do with it. With no number, as when
+		 * the whole workspace is erased, any goes.
+		 */
+		readonly goesWith: (removal?: number) => Effect.Effect<boolean>;
 	}
 >()("loopback/IdentityStore") {
 	static readonly layer = Layer.effect(
@@ -35,11 +48,28 @@ export class IdentityStore extends Context.Service<
 					),
 					stored,
 				),
-				record: ({ space, person }) =>
-					sql`
-						INSERT INTO identity (space, person)
-						SELECT ${space}, ${person ?? ""} WHERE NOT EXISTS (SELECT 1 FROM identity)
-					`.pipe(Effect.asVoid, stored),
+				record: ({ space, person }, removal) =>
+					Effect.gen(function* () {
+						yield* sql`
+							INSERT INTO identity (space, person)
+							SELECT ${space}, ${person ?? ""} WHERE NOT EXISTS (SELECT 1 FROM identity)
+						`;
+
+						if (removal !== undefined) {
+							yield* sql`UPDATE identity SET removal = ${removal} WHERE removal IS NULL`;
+						}
+					}).pipe(stored),
+				noted: sql`SELECT 1 FROM identity WHERE removal IS NOT NULL LIMIT 1`.pipe(
+					Effect.map((rows) => rows.length > 0),
+					stored,
+				),
+				goesWith: (removal) =>
+					removal === undefined
+						? Effect.succeed(true)
+						: sql`SELECT 1 FROM identity WHERE removal >= ${removal} LIMIT 1`.pipe(
+								Effect.map((rows) => rows.length === 0),
+								stored,
+							),
 			});
 		}),
 	);

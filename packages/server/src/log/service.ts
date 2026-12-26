@@ -40,6 +40,8 @@ export interface ServiceError {
 	readonly message: string;
 	/** The incident the line that logged a defect names, for `CallDied`. */
 	readonly incident?: string;
+	/** The highest number of a removal the callee holds, for `RemovalLate`. */
+	readonly standing?: number;
 }
 
 /** What a call came to, named by the revision it was written at. Plain data, so it crosses structured clone. */
@@ -69,6 +71,15 @@ export type NotConfigured = Coded<"NotConfigured">;
 /** Messages' core reads an older revision of its contract than the caller names: nothing ran. */
 export type CoreBehind = Coded<"CoreBehind">;
 
+/**
+ * A person's removal that came late: another of them, of a number as high or higher, has begun since
+ * its number was given, so it takes nothing more, and nothing of it still runs. `standing` is the
+ * highest number the callee holds of anyone's removal, which one that is to begin goes above.
+ */
+export interface RemovalLate extends Coded<"RemovalLate"> {
+	readonly standing: number;
+}
+
 /** A workspace's core is being made, or isn't serving yet: a host's control plane answers it. */
 export type CoreBeingMade = Coded<"CoreBeingMade">;
 
@@ -78,24 +89,45 @@ export type CoreHeld = Coded<"CoreHeld">;
 /** A hand-on of changes wasn't recorded: a host's events Worker answers it. */
 export type NotRecorded = Coded<"NotRecorded">;
 
-/** The error of one code: `CallDied` carries its incident, and every other code its fixed text alone. */
-export type ErrorOf<Code extends string> = Code extends "CallDied" ? CallDied : Coded<Code>;
+/**
+ * The error of one code: `CallDied` carries its incident, `RemovalLate` the number that stands, and
+ * every other code its fixed text alone.
+ */
+export type ErrorOf<Code extends string> = Code extends "CallDied"
+	? CallDied
+	: Code extends "RemovalLate"
+		? RemovalLate
+		: Coded<Code>;
 
 /** What the server's `Core` entrypoint answers a failed call with, at `rpc: 2`. */
-export type CoreError = StoreUnreachable | CallDied | CallInvalid | NotConfigured;
+export type CoreError = StoreUnreachable | CallDied | CallInvalid | NotConfigured | RemovalLate;
 
 /** The codes of `CoreError`, its closed list at `rpc: 2`. */
-export const CORE_CODES = ["StoreUnreachable", "CallDied", "CallInvalid", "NotConfigured"] as const;
+export const CORE_CODES = [
+	"StoreUnreachable",
+	"CallDied",
+	"CallInvalid",
+	"NotConfigured",
+	"RemovalLate",
+] as const;
 
 /** What Messages' `MessagesCore` entrypoint answers a failed call with, at `rpc: 2`. */
-export type MessagesError = StoreUnreachable | CallDied | NotConfigured | CoreBehind;
+export type MessagesError =
+	| StoreUnreachable
+	| CallDied
+	| CallInvalid
+	| NotConfigured
+	| CoreBehind
+	| RemovalLate;
 
 /** The codes of `MessagesError`, its closed list at `rpc: 2`. */
 export const MESSAGES_CODES = [
 	"StoreUnreachable",
 	"CallDied",
+	"CallInvalid",
 	"NotConfigured",
 	"CoreBehind",
+	"RemovalLate",
 ] as const;
 
 /** The fixed text of each code a callee answers with but `CallInvalid` and `NotConfigured`, whose own check or setting says it. */
@@ -104,6 +136,7 @@ export const CODE_TEXT = {
 	CallDied: "The call died. The callee logged why.",
 	CoreBehind:
 		"Messages' core reads an older revision of its contract than the call. Try again once it is updated.",
+	RemovalLate: "Another removal of this person has begun since, so this one took nothing more.",
 } as const;
 
 /**
@@ -164,6 +197,7 @@ const taggedOf = (codes: ReadonlyArray<string>) =>
 				code: Schema.Literals(codes),
 				message: Schema.String,
 				incident: Schema.optionalKey(Schema.String),
+				standing: Schema.optionalKey(Schema.Int),
 			}),
 		}),
 	]);
@@ -243,6 +277,8 @@ export interface At<Code extends string, E extends { readonly _tag: string }> {
 	readonly failures: { readonly [Tag in E["_tag"]]: Code };
 	/** The fixed text of each code a typed failure is answered with. */
 	readonly texts: { readonly [Tag in E["_tag"]]: string };
+	/** What a typed failure's code adds beside its text (`ErrorOf`), read off the failure; none if not given. */
+	readonly adds?: (failure: E) => Pick<ServiceError, "standing">;
 	/**
 	 * Whether a defect is the callee's own check that a store never answered, a defect on purpose:
 	 * answered `StoreUnreachable`, with a warning (`unreachableLine`).
@@ -329,7 +365,11 @@ export const resultAt =
 					const tag: E["_tag"] = first.error._tag;
 
 					if (Object.hasOwn(at.failures, tag)) {
-						return failedWith<Code>({ code: at.failures[tag], message: at.texts[tag] });
+						return failedWith<Code>({
+							code: at.failures[tag],
+							message: at.texts[tag],
+							...at.adds?.(first.error),
+						});
 					}
 				}
 

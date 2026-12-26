@@ -407,7 +407,7 @@ export class Directory extends DurableObject implements StoreStub<DirectoryOpera
 					cause,
 				);
 			},
-			first: async () => true,
+			first: async () => "go",
 			emptied: () => {},
 		});
 	}

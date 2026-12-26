@@ -349,7 +349,7 @@ describe("a store whose services fail as they end", () => {
 					first: async () => {
 						did.push("went on");
 
-						return true;
+						return "go";
 					},
 					emptied: () => did.push("emptied"),
 				});

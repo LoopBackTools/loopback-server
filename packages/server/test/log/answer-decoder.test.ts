@@ -1,5 +1,6 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { answerOf } from "../../src/log/service.ts";
+import { CORE_CODES, answerOf, fromResult, isCallFailed } from "../../src/log/service.ts";
 
 /**
  * Every call through an adapter reads its answer with `answerOf`, so it builds the decoder of a code
@@ -37,5 +38,21 @@ describe("reading answers against one code list", () => {
 		expect(reads, "reads of the list by four answers after the first, which build no decoder").toBe(
 			0,
 		);
+	});
+});
+
+describe("reading the answer to a removal that came late", () => {
+	it("hands its caller the number that stands, on the failure an adapter raises", async () => {
+		const error = { code: "RemovalLate", message: "It came late.", standing: 9 };
+		const read = answerOf({ rpc: 2, ok: false, error }, CORE_CODES);
+
+		if (read.form !== "tagged") {
+			throw new Error("The answer wasn't read.");
+		}
+
+		const failed = await Effect.runPromise(Effect.flip(fromResult(read.result, "removePerson")));
+
+		expect(isCallFailed(failed)).toBe(true);
+		expect(failed).toMatchObject({ code: "RemovalLate", error });
 	});
 });

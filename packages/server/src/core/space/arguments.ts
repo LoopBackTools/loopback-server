@@ -199,8 +199,9 @@ const taking = {
 	ready: Schema.Tuple([]),
 	edgeBuild: Schema.Tuple([Schema.String]),
 	beginErase: Schema.Tuple([]),
-	beginRemoval: Schema.Tuple([Id]),
-	endRemoval: Schema.Tuple([Id]),
+	removalOf: Schema.Tuple([Id]),
+	beginRemoval: Schema.Tuple([Id, Count]),
+	endRemoval: Schema.Tuple([Id, Count]),
 	sharingWith: Schema.Tuple([Schema.Array(Id)]),
 	listGroups: Schema.Tuple([]),
 	createGroup: Schema.Tuple([GroupName]),
@@ -223,7 +224,8 @@ const taking = {
 	roomTicketTheirs: Schema.Tuple([Id, Id, PeerName, Hz, Until]),
 	readerStands: Schema.Tuple([]),
 	leaveRooms: Schema.Tuple([Schema.Array(Id), Schema.Array(Id)]),
-	finishRooms: Schema.Tuple([]),
+	// Erasing the whole workspace names no removal.
+	finishRooms: Schema.Tuple([Schema.optional(Count)]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */
