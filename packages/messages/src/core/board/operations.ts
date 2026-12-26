@@ -54,7 +54,6 @@ import {
 import type { SealedLabels, SealedPage } from "./keys.ts";
 import { Listing } from "./listing.ts";
 import { People } from "./people.ts";
-import type { LetIn } from "./people.ts";
 import {
 	appendReply,
 	authorOf,
@@ -73,7 +72,7 @@ import {
 } from "./names.ts";
 import { Host } from "./host.ts";
 import { Caller } from "./names.ts";
-import type { ThisBoard, TokenHash } from "./names.ts";
+import type { ThisBoard, ToldOfClaim, TokenHash } from "./names.ts";
 import { Owed } from "./owed.ts";
 import type { Acked } from "./owed.ts";
 import { noWakes, Recipients, Wakes } from "./projection.ts";
@@ -666,9 +665,8 @@ const toldOfOpening = (input: PostInput) =>
  * tokens are once the removal reaches the board. It runs before the claim takes the board's write
  * lock, so a slow directory holds this claim alone; what the directory told of the person it answers,
  * for the claim to note under the lock, where a removal that reached the board since stops it
- * (`People.letIn`). The board keeps the host's word on
- * the person the directory answers with, so one made after the word hears it here, before any token it
- * gives them can post.
+ * (`People.letIn`). The host's word on the person comes with it, so a board made after the word hears it
+ * before any token it gives them can post.
  */
 const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 	input: typeof ClaimNameArguments.Type,
@@ -683,11 +681,7 @@ const toldOfClaim = Effect.fn("Board.toldOfClaim")(function* (
 		return yield* new NameNotHeld();
 	}
 
-	if (word !== null) {
-		yield* transaction((yield* PauseWords).keep(word));
-	}
-
-	const told: LetIn = { removal, begun };
+	const told: ToldOfClaim = { removal, begun, word };
 
 	return told;
 });
@@ -832,11 +826,11 @@ export const removeEntry = Effect.fn("Board.removeEntry")(function* ({
  * holding the board's write lock (`WriteLock`), as a lapse it writes moves the board's head: settles
  * the leases that have run out by now (`leasesDue`), deletes the wait tasks a day old and the receipts
  * two days old, closes the live sockets whose credentials have run out (`Following.expire`), and sets
- * itself for the earliest of the next lease to end,
- * the full minute after the next task or receipt runs out (`sweptAt`), so one alarm takes all that run
- * out within it, the next socket's credential to run out, the next threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of the
- * catch-up, now, or `CATCH_UP_RETRY_MS` on after one that failed; or, with none, for nothing. Then it
- * wakes the waits a lapse it wrote matches (`woken`).
+ * itself for the earliest of the next lease to end, the full minute after the next task or receipt runs
+ * out (`sweptAt`), so one alarm takes all that run out within it, the next socket's credential to run
+ * out, the next threads to hand over (`handOverDue`), and, while the board is behind, the next chunk of
+ * the catch-up, now, or `CATCH_UP_RETRY_MS` on after one that failed; or, with none, for nothing. Then
+ * it wakes the waits a lapse it wrote matches (`woken`).
  */
 export const alarm = Effect.fn("Board.alarm")(function* () {
 	const host = yield* Host;

@@ -135,7 +135,10 @@ const lastOf = Effect.fn("Directory.lastOf")(function* (person: string) {
 	return last?.removal ?? 0;
 });
 
-/** The mark of the person's removal while it is under way, with its place, none for older code's. */
+/**
+ * The mark of the person's removal while it is under way, with its place. One without a place was begun
+ * on code before the numbers, so it goes by none: the person's last number isn't its own.
+ */
 const markOf = Effect.fn("Directory.markOf")(function* (person: string) {
 	const sql = yield* SqlClient.SqlClient;
 
@@ -145,6 +148,10 @@ const markOf = Effect.fn("Directory.markOf")(function* (person: string) {
 
 	return Option.fromUndefinedOr(mark);
 });
+
+/** The place of the person's last removal while it is under way; null for one that isn't. */
+const placeOf = (person: string) =>
+	Effect.map(markOf(person), (mark) => Option.getOrUndefined(mark)?.place ?? null);
 
 /** The highest number of anyone's removal, given or begun, 0 for none, and how many have begun. */
 const counts = Effect.gen(function* () {
@@ -254,8 +261,7 @@ const removalOf = Effect.fn("Directory.removalOf")(function* (person: string) {
 		Effect.gen(function* () {
 			const last = yield* lastOf(person);
 
-			// One begun on code before the numbers has none to join.
-			if (last > 0 && Option.isSome(yield* markOf(person))) {
+			if ((yield* placeOf(person)) !== null) {
 				return last;
 			}
 
@@ -285,15 +291,14 @@ const beginRemoval = Effect.fn("Directory.beginRemoval")(function* (
 	return yield* transaction(
 		Effect.gen(function* () {
 			const last = yield* lastOf(person);
-			const mark = yield* markOf(person);
+			const held = removal === last ? yield* placeOf(person) : null;
 			const { highest, begun } = yield* counts;
 
-			if (removal < last || (removal === last && Option.isNone(mark))) {
+			if (removal < last || (removal === last && held === null)) {
 				return { late: highest, boards: [], place: begun };
 			}
 
-			const held = Option.getOrUndefined(mark)?.place ?? null;
-			const place = removal === last && held !== null ? held : begun + 1;
+			const place = held ?? begun + 1;
 
 			yield* sql`
 				INSERT INTO removals (person, begun_at, place)
@@ -326,7 +331,7 @@ const endRemoval = Effect.fn("Directory.endRemoval")(function* (person: string, 
 				return (yield* counts).highest;
 			}
 
-			if (Option.isSome(yield* markOf(person))) {
+			if ((yield* placeOf(person)) !== null) {
 				yield* sql`DELETE FROM removals WHERE person = ${person}`.pipe(stored);
 				yield* (yield* PauseWords).forget(person);
 			}

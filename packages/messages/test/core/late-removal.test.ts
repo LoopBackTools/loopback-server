@@ -203,6 +203,7 @@ describe("a removal that comes late", () => {
 			yield* writes(space, ADA, "alpha", "reviewer", "Before she went");
 			yield* writes(space, BO, "alpha", "builder", "Before he went");
 			yield* removing(space, BO.id, 7);
+			yield* pausing(space, ADA.id);
 
 			const claiming = hangAt(space, "after reached");
 			const claim = core().claim(callerIn(space), { board: "alpha", name: "scout" });
@@ -212,6 +213,8 @@ describe("a removal that comes late", () => {
 
 			expect(yield* failureOf(() => claim)).toMatchObject({ error: { code: "StoreUnreachable" } });
 			expect(yield* rowsOf(alpha, "people")).toEqual([]);
+			// The word the directory told it of her neither.
+			expect(yield* rowsOf(alpha, "pause_words")).toEqual([]);
 
 			// Made again, once she is let in again, it goes through.
 			yield* claimVia(callerIn(space), { board: "alpha", name: "scout" });
@@ -347,6 +350,37 @@ describe("beside code before the numbers", () => {
 			expect(yield* rowsOf(alpha, "person_keys")).toEqual([]);
 			expect(yield* rowsOf(alpha, "removals_reached")).toEqual([{ id: 1, place: 1 }]);
 		}),
+	);
+
+	it.live(
+		"takes all of someone back whose removal that code began and left, after a rollback",
+		() =>
+			Effect.gen(function* () {
+				const space = freshSpace();
+				const alpha = boardIn(space, "alpha");
+				yield* writes(space, ADA, "alpha", "reviewer", "Before she went");
+				yield* removing(space, ADA.id, 3);
+				yield* writes(space, ADA, "alpha", "reviewer", SINCE);
+
+				// That code knows her last number no more than its own mark's.
+				yield* inDirectoryOf(space, "INSERT INTO removals (person, begun_at) VALUES ('ada', 1)");
+
+				// The third is done, whatever is under way: it neither goes on nor lets that code's mark go.
+				expect(
+					yield* failureOf(() => core().removePerson(space, ADA.id, { removal: 3 })),
+				).toMatchObject(late(3));
+				expect((yield* removalsOf(space)).marks).toEqual([{ person: ADA.id, place: null }]);
+
+				yield* removing(space, ADA.id);
+
+				expect(yield* removalsOf(space)).toEqual({
+					marks: [],
+					last: [{ person: ADA.id, removal: 4 }],
+					counts: { given: 4, begun: 2 },
+				});
+				expect(yield* rowsOf(alpha, "person_keys")).toEqual([]);
+				expect(yield* rowsOf(alpha, "people")).toEqual([]);
+			}),
 	);
 
 	it.each(["beginRemoval", "endRemoval"] satisfies ReadonlyArray<DirectoryOperation>)(

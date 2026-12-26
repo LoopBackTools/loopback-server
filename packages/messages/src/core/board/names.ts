@@ -16,6 +16,8 @@ import type { NameState, ThreadClaim } from "../../domain/claims.ts";
 import { NameNotHeld, RateLimited, ThreadHeld, ThreadNotFound } from "../../domain/errors.ts";
 import { ENDED_TOKEN_KEEP_MS, WRITES_PER_MINUTE } from "../../domain/limits.ts";
 import { checkName, textOf, threadId, threadSeq } from "../../domain/rules.ts";
+import { PauseWords } from "../pause-words.ts";
+import type { KeptWord } from "../pause-words.ts";
 import { stored, transaction } from "../storage.ts";
 import { Waiting } from "../waiting.ts";
 import { Entries, sealEntry } from "./entries.ts";
@@ -440,6 +442,11 @@ const liveAt = (name: string | null, now: number) =>
 				});
 			});
 
+/** What the workspace's directory said as it let a claim: with the host's word on the person, if any. */
+export interface ToldOfClaim extends LetIn {
+	readonly word: KeptWord | null;
+}
+
 /** A claim of a name as its board answers it: with whether the name wrote anything, beside its fields. */
 interface ToldClaim extends Claimed {
 	readonly wrote?: boolean;
@@ -454,13 +461,13 @@ interface ToldClaim extends Claimed {
  * answers with the token, the lease the board runs, how many entries wait for the name after its
  * cursor, and the threads the name holds: both stay with the name from one holder to the next. `told`
  * is what the workspace's directory said as it let the claim, before it took the lock: the person is
- * noted with it, and a claim a removal has overtaken since takes nothing (`People.letIn`). A name held
- * before is told whether a read of the board shows anything it wrote (`ToldClaim`).
+ * noted with it, and a claim a removal has overtaken since takes nothing (`People.letIn`), the host's word
+ * on them included. A name held before is told whether a read of the board shows anything it wrote (`ToldClaim`).
  */
 export const claimName = Effect.fn("Board.claimName")(function* (
 	input: typeof ClaimNameArguments.Type,
 	receipt: string,
-	told: LetIn,
+	told: ToldOfClaim,
 ) {
 	const { person, reads } = yield* Caller;
 	const { board } = yield* ThisBoard;
@@ -477,6 +484,10 @@ export const claimName = Effect.fn("Board.claimName")(function* (
 			const now = yield* Clock.currentTimeMillis;
 
 			yield* (yield* People).letIn(person.id, told);
+
+			if (told.word !== null) {
+				yield* (yield* PauseWords).keep(told.word);
+			}
 
 			const { next, kind } = yield* takeName(
 				Option.getOrUndefined(yield* names.find(name)),
