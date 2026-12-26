@@ -18,7 +18,7 @@ export class IdentityStore extends Context.Service<
 		/**
 		 * Records the store's name, unless one is recorded already, and notes with a person's the number
 		 * of their last removal as their store registered (`Registered.removal`), unless it noted one.
-		 * In no transaction: a store that stopped between the two noted none, and registers again.
+		 * One statement writes both, so no store that registers knows its name without the number.
 		 */
 		readonly record: (name: StoreName, removal?: number) => Effect.Effect<void>;
 		/** Whether the store noted a removal's number: one that registered on code before it hasn't. */
@@ -51,10 +51,12 @@ export class IdentityStore extends Context.Service<
 				record: ({ space, person }, removal) =>
 					Effect.gen(function* () {
 						yield* sql`
-							INSERT INTO identity (space, person)
-							SELECT ${space}, ${person ?? ""} WHERE NOT EXISTS (SELECT 1 FROM identity)
+							INSERT INTO identity (space, person, removal)
+							SELECT ${space}, ${person ?? ""}, ${removal ?? null}
+							WHERE NOT EXISTS (SELECT 1 FROM identity)
 						`;
 
+						// One that registered on code before the number has its name already.
 						if (removal !== undefined) {
 							yield* sql`UPDATE identity SET removal = ${removal} WHERE removal IS NULL`;
 						}
