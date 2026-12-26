@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased]
+
+- **A mount may take a body as it comes, and open a browser's socket.** With `Mount.streams` the edge hands it
+  the requests it names unread, once the gate let the caller in, and the mount holds their bodies to its own
+  limits. With `Mount.opens` a browser opens a socket at the mount's paths with a ticket the mount gave it. A
+  mount with neither works as before.
+- **A mount may say more about whom it serves.** `Mount.offers` lists its tools and skills to some of those it
+  serves alone, `Mount.unserved` answers those it doesn't with a 404 in its own words, and `Mount.cors` names
+  headers a browser may send or read that the edge doesn't write itself.
+- **A login's token may be good for one mount alone,** for one device of a person's. `jwtGate` takes `only`,
+  which reads the mount from the token's claims, and `deviceClaim`, which names the claim that says which
+  device it is. Such a token is let in only as DPoP and only at that mount's paths; the inbox's API, its event
+  socket and `/mcp` refuse it. `Admitted` says both, as `only` and `device`. Without the options every token is
+  read as before.
+
 ## [0.14.4] - 2026-12-28
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the

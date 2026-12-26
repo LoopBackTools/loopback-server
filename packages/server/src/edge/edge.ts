@@ -6,7 +6,7 @@ import { deploymentFrom } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { appOf, OWN_PATHS } from "./http.ts";
 import { skillsOf } from "./mcp/skills.ts";
-import { edgePaths, mountDeclarations, mountHeaders } from "./mount.ts";
+import { edgePaths, mountDeclarations, mountHttp } from "./mount.ts";
 import type { EdgePaths, Mount } from "./mount.ts";
 import type { EdgeEnv, EdgePorts } from "./ports.ts";
 
@@ -56,7 +56,7 @@ const SERVED: ServedRevisions = { oldest: OLDEST_SERVED, latest: REVISION };
  * mount's part of the MCP server beside the inbox's on the edge's one `/mcp`. Its app and its paths
  * are built here, once per isolate, and a mistake in the mounts is refused here: in their paths
  * (`edgePaths`), their skills' folders (`skillsOf`), the tools and extensions they declare
- * (`mountDeclarations`) and the headers their paths speak (`mountHeaders`). Each port is read once for each environment the Worker is handed, and what it
+ * (`mountDeclarations`) and the headers their paths speak (`mountHttp`). Each port is read once for each environment the Worker is handed, and what it
  * gives is kept for every request after, and each mount is asked, request by request, what it serves
  * the caller.
  */
@@ -78,7 +78,7 @@ export const edgeServing = <E extends EdgeEnv>(
 	const deployments = new WeakMap<object, Deployment>();
 	const paths = edgePaths(OWN_PATHS, mounts);
 	const mcpMounts = { skills: skillsOf(mounts), declared: mountDeclarations(mounts) };
-	const headers = mountHeaders(mounts);
+	const http = mountHttp(mounts);
 
 	const app = appOf(
 		(env) => {
@@ -94,7 +94,7 @@ export const edgeServing = <E extends EdgeEnv>(
 			return deployment;
 		},
 		paths.mountAt,
-		headers,
+		http,
 		revisions,
 	);
 

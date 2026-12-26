@@ -21,12 +21,13 @@ import { takeIn } from "./bodies.ts";
 import type { EdgeCall } from "./call.ts";
 import { API_CORS, cors, mountCors } from "./cors.ts";
 import type { Deployment } from "./deployment.ts";
-import type { MountHeaders } from "./mount.ts";
+import type { MountHttp } from "./mount.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
-import type { Admitted, EdgeEnv, Refusal, RequestScope, Unauthorized } from "./ports.ts";
+import { Unauthorized } from "./ports.ts";
+import type { Admitted, EdgeEnv, Refusal, RequestScope } from "./ports.ts";
 import { Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run, turnedAway } from "./run.ts";
 import {
@@ -35,6 +36,7 @@ import {
 	offeredTicket,
 	socketUntil,
 	ticketRefused,
+	ticketUpgrade,
 } from "./sockets.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
 import { buildOf } from "../restart.ts";
@@ -46,6 +48,8 @@ declare module "./generated/runtime.gen.ts" {
 			readonly requestId: string;
 			/** The mount whose paths take the request's, by its name, when one's do. */
 			readonly mount?: string;
+			/** Whether that mount takes the request's body itself, as it comes (`Mount.streams`). */
+			readonly streams?: true;
 			/** What the edge makes of the revision of the inbox's contract the request names. */
 			readonly revision: AnsweredRevision;
 			/** The deployment the request is served from: its ports, read from its environment. */
@@ -129,7 +133,15 @@ const refusedBy = (c: Context<AppEnv>, { reason, challenge }: Unauthorized) =>
 		),
 	);
 
-/** Who a request is from, or the 401 its refusal is answered with. */
+/** What a caller is told whose credential is for one mount alone, at any other path. */
+const ONLY_THERE = "The token is for another part of Loopback than this.";
+
+/**
+ * Who a request is from, or the 401 its refusal is answered with. A credential for one mount alone
+ * (`Admitted.only`) is refused at every other path, as one that has run out is (`stillIn`), with the
+ * challenge the gate named for it: the inbox's API, its event socket, `/mcp`, and every other mount's
+ * paths, as each asks here.
+ */
 const authenticate = (c: Context<AppEnv>) => {
 	const { gate } = c.get("deployment");
 
@@ -138,6 +150,17 @@ const authenticate = (c: Context<AppEnv>) => {
 		c.req.raw.signal,
 		c.get("requestId"),
 		gate.authenticate(c.req.raw).pipe(
+			Effect.flatMap((admitted) =>
+				admitted.only === undefined || admitted.only === c.get("mount")
+					? Effect.succeed(admitted)
+					: Effect.fail(
+							new Unauthorized(
+								admitted.challenge === undefined
+									? { reason: ONLY_THERE }
+									: { reason: ONLY_THERE, challenge: admitted.challenge },
+							),
+						),
+			),
 			Effect.catchTag("Unauthorized", (refused) =>
 				Effect.flatMap(refusedBy(c, refused), Effect.fail),
 			),
@@ -346,21 +369,20 @@ const rayOf = (header: string | undefined): string | undefined =>
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
  * and the documents that describe them, each in front of the workspace's core, and each mount's
  * paths, `mountAt` naming the mount whose paths take a path (`EdgePaths`), with the headers each
- * mount's paths speak, by its name (`mountHeaders`), and `revisions`, those of the inbox's contract it
- * serves. Built once; each request is served from the deployment its environment reads as.
+ * mount's paths speak and the bodies it takes as they come, by its name (`mountHttp`), and
+ * `revisions`, those of the inbox's contract it serves. Built once; each request is served from the
+ * deployment its environment reads as.
  */
 export const appOf = (
 	deploymentOf: (env: EdgeEnv) => Deployment,
 	mountAt: (pathname: string) => string | undefined,
-	mountHeaders: ReadonlyMap<string, MountHeaders>,
+	mounts: ReadonlyMap<string, MountHttp>,
 	revisions: ServedRevisions,
 ) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
 
 	// Each mount's CORS, by its name, for the headers its paths speak.
-	const mountsCors = new Map(
-		[...mountHeaders].map(([mount, headers]) => [mount, cors(mountCors(headers))]),
-	);
+	const mountsCors = new Map([...mounts].map(([mount, http]) => [mount, cors(mountCors(http))]));
 
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
 	app.use(async (c, next) => {
@@ -368,20 +390,27 @@ export const appOf = (
 		// Decided once, before anything else runs: whether the client is served, and the revision every
 		// answer to it says, so no two of them can disagree.
 		c.set("revision", answeredRevision(c.req.header(REVISION_HEADER), revisions));
-		// Which mount's path this is, if any's, read once: every middleware after asks it.
+		// Which mount's path this is, if any's, and whether it takes the body as it comes, read once:
+		// every middleware after asks it.
 		const mount = mountAt(c.req.path);
 
 		if (mount !== undefined) {
 			c.set("mount", mount);
+
+			if (mounts.get(mount)?.streams?.(c.req.method, c.req.path) === true) {
+				c.set("streams", true);
+			}
 		}
 
 		await next();
-		// An upload answered without its body read, as a refusal is, would hold its connection open
-		// to the end of the body. A body the core took is locked, and is left to it. The cancel is not
-		// waited for: a source's cancel may be slow, and the answer is ready.
+		// A body handed on unread, an upload's or one a mount takes as it comes, answered without being
+		// read, as a refusal is, would hold its connection open to the end of the body. A body the core
+		// or the mount took is locked, and is left to it. The cancel is not waited for: a source's
+		// cancel may be slow, and the answer is ready.
 		const { body } = c.req.raw;
+		const upload = c.req.method === "PUT" && c.req.path.startsWith(`${UPLOADS_PATH}/`);
 
-		if (c.req.method === "PUT" && c.req.path.startsWith(`${UPLOADS_PATH}/`) && body !== null) {
+		if ((upload || c.get("streams") === true) && body !== null) {
 			if (!body.locked) {
 				c.executionCtx.waitUntil(body.cancel().catch(() => undefined));
 			}
@@ -414,7 +443,7 @@ export const appOf = (
 		const mount = c.get("mount");
 
 		if (mount !== undefined) {
-			for (const [header, value] of Object.entries(mountHeaders.get(mount) ?? {})) {
+			for (const [header, value] of Object.entries(mounts.get(mount)?.headers ?? {})) {
 				c.res.headers.set(
 					header,
 					Predicate.isString(value)
@@ -597,7 +626,7 @@ export const appOf = (
 	});
 
 	// The agent's tools, over MCP, for a caller the gate let in, and each mount's part for a caller it
-	// serves, after them: one connection serves them all. One the deployment turns away is still
+	// serves and offers it, after them: one connection serves them all. One the deployment turns away is still
 	// served, so its agent stays connected: each inbox tool call the refusal covers is told why, as a
 	// tool error the agent reads, where refusing the request would only drop its connection. Its
 	// refusals are the inbox's: a mount's part is served as to any caller the mount serves. A
@@ -624,15 +653,20 @@ export const appOf = (
 				[...deployment.mounts].flatMap(([mount, serve]) => {
 					const served = serve(admitted.success, scopeOf(c));
 
-					return served === undefined ? [] : [{ mount, mcp: served.mcp }];
+					return served === undefined ||
+						deployment.offers.get(mount)?.()(admitted.success) === false
+						? []
+						: [{ mount, mcp: served.mcp }];
 				}),
 		);
 	});
 
 	// Each mount's paths, for a caller the gate let in: one it refuses is answered the edge's 401, and
-	// one the mount serves nothing, as a path no one serves. The deployment's admission isn't asked:
-	// its refusals are the inbox's. What a mount throws is answered as what a route throws
-	// (`answerUnhandled`).
+	// one the mount serves nothing, as a path no one serves, or as the mount says (`Mount.unserved`). The
+	// deployment's admission isn't asked: its refusals are the inbox's. What a mount throws is answered as
+	// what a route throws (`answerUnhandled`). Its body is taken in first, but where the mount takes it as it comes
+	// (`Mount.streams`): then the mount is handed the request as it came. A browser's upgrade with a
+	// ticket goes to a mount that opens its sockets (`Mount.opens`), and no gate is asked.
 	app.use(async (c, next) => {
 		const mount = c.get("mount");
 
@@ -640,6 +674,27 @@ export const appOf = (
 			await next();
 
 			return undefined;
+		}
+
+		const opens = c.get("deployment").opens.get(mount);
+		const upgrade = opens === undefined ? undefined : ticketUpgrade(c.req.raw);
+
+		if (opens !== undefined && upgrade !== undefined) {
+			// A ticket the edge can't read and one whose workspace has no core are refused alike, as the
+			// event socket refuses them, so a made-up ticket tells no one which workspaces there are.
+			if (unwrapTicket(upgrade.ticket) === undefined) {
+				return ticketRefused();
+			}
+
+			try {
+				return await opens()(upgrade.ticket, upgrade.request, c.get("requestId"));
+			} catch (error) {
+				if (noCore(error) === undefined) {
+					throw error;
+				}
+
+				return ticketRefused();
+			}
 		}
 
 		const admitted = await authenticate(c);
@@ -651,7 +706,13 @@ export const appOf = (
 		const served = c.get("deployment").mounts.get(mount)?.(admitted.success, scopeOf(c));
 
 		if (served === undefined) {
-			return c.json(NO_ROUTE, 404);
+			const { code, message } = mounts.get(mount)?.unserved ?? NO_ROUTE;
+
+			return c.json({ code, message } satisfies Problem, 404);
+		}
+
+		if (c.get("streams") === true) {
+			return served.fetch(c.req.raw);
 		}
 
 		return (await takeBody(c)) ?? served.fetch(c.req.raw);

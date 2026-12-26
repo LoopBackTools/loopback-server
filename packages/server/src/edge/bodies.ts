@@ -5,8 +5,9 @@ import type { BodyUnread } from "../body.ts";
  * How the edge takes in a request's body: once, whole, after the gate let its caller in and before
  * anything reads it, and at most `BODY_MAX` within the deployment's `bodyMs` (`Budgets`). Every
  * request is taken in so, at the contract's routes, at `/mcp` and at a mount's paths, but for an
- * upload, whose body stays a stream the core holds to its own limits. A GET or a HEAD has none by
- * then: the edge lets it go as the request comes in (`withoutStrayBody`, ./edge.ts).
+ * upload, whose body stays a stream the core holds to its own limits, and one a mount takes as it
+ * comes (`Mount.streams`), which it holds to its own. A GET or a HEAD has none by then: the edge
+ * lets it go as the request comes in (`withoutStrayBody`, ./edge.ts).
  */
 
 /**

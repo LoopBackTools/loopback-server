@@ -33,6 +33,7 @@ import {
 	callTool,
 	connect,
 	deploy,
+	fetchEdge,
 	ORIGIN,
 	refusedIn,
 	rpc,
@@ -159,6 +160,60 @@ describe("a mount's tools on the edge's /mcp", () => {
 		expect(inbox).not.toContain(FIXTURE_TOOL);
 		expect(await toolsOf(edge, TOKENS.owner.agents)).toEqual([...inbox, FIXTURE_TOOL]);
 		expect(await toolsOf(edge, TOKENS.ada.agents)).toEqual(inbox);
+	});
+
+	it("lists none of the mount's tools or skills to a caller it serves and doesn't offer them, whose paths it goes on serving", async () => {
+		const skills = {
+			"fixing/SKILL.md": "---\nname: fixing\ndescription: Fix it.\n---\n\nFix it.\n",
+		};
+
+		const { mount } = mounted();
+		const read = { times: 0 };
+
+		const edge = deploy({}, [
+			{
+				...mount,
+				skills,
+				offers: () => {
+					read.times += 1;
+
+					return ({ access }) => access.actor.id === "owner";
+				},
+			},
+		]);
+
+		const inbox = await toolsOf(deploy({}));
+
+		const skillsOf = async (token: string) =>
+			JSON.stringify((await rpc("skills/list", {}, { edge, token })).result);
+
+		expect(await toolsOf(edge, TOKENS.owner.agents)).toEqual([...inbox, FIXTURE_TOOL]);
+		expect(await skillsOf(TOKENS.owner.agents)).toContain("fixing");
+
+		expect(await toolsOf(edge, TOKENS.ada.agents)).toEqual(inbox);
+		expect(await skillsOf(TOKENS.ada.agents)).not.toContain("fixing");
+		expect(read.times).toBe(1);
+
+		// A call to it is answered as one to a tool there is none of, word for word but for its name.
+		const called = async (name: string) => {
+			const { error, result } = await rpc(
+				"tools/call",
+				{ name, arguments: {} },
+				{ edge, token: TOKENS.ada.agents },
+			);
+
+			return JSON.stringify({ error, result }).replaceAll(name, "it");
+		};
+
+		expect(await called(FIXTURE_TOOL)).toBe(await called("no_such_tool"));
+
+		const hello = await fetchEdge(
+			`${ORIGIN}/fixture/hello`,
+			{ headers: { Authorization: `Bearer ${TOKENS.ada.agents}` } },
+			edge,
+		);
+
+		expect(hello.status).toBe(200);
 	});
 
 	it("serves a mount's tool as registered: no ui.visibility, and listed as given", async () => {

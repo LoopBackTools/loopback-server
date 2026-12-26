@@ -8,7 +8,7 @@ import type { EdgeCall } from "./call.ts";
 import { looking, stillIn } from "./looking.ts";
 import { mcpOf } from "./mcp/server.ts";
 import type { McpMounts } from "./mcp/server.ts";
-import type { Mount, MountServed } from "./mount.ts";
+import type { Mount, MountOpens, MountServed } from "./mount.ts";
 import type {
 	Admit,
 	Admitted,
@@ -79,6 +79,16 @@ export interface Deployment {
 	 * caller the gate let in, in this environment, or `undefined` for one it serves nothing (`serving`).
 	 */
 	readonly mounts: ReadonlyMap<string, Serving>;
+	/**
+	 * Whom each mount that offers its tools and skills to some alone offers them, by its name, read as it
+	 * is first needed and then kept (`Mount.offers`).
+	 */
+	readonly offers: ReadonlyMap<string, () => (admitted: Admitted) => boolean>;
+	/**
+	 * How each mount that opens a browser's socket for a ticket's holder does it in this environment,
+	 * by its name, read as it is first needed and then kept (`Mount.opens`).
+	 */
+	readonly opens: ReadonlyMap<string, () => MountOpens>;
 	/**
 	 * When the deploy of this edge was made, its version metadata's timestamp (`buildOf`), if its
 	 * environment says: what the edge names itself by on every answer (`Loopback-Build`), to the core
@@ -174,6 +184,16 @@ export const deploymentFrom = <E extends EdgeEnv>(
 		}),
 		mcp: mcpOf(budgets, mcpMounts),
 		mounts: new Map(mounts.map((mount) => [mount.name, serving(mount, env, budgets)])),
+		offers: new Map(
+			mounts.flatMap(({ name, offers }) =>
+				offers === undefined ? [] : [[name, once(() => offers(env))] as const],
+			),
+		),
+		opens: new Map(
+			mounts.flatMap(({ name, opens }) =>
+				opens === undefined ? [] : [[name, once(() => opens(env))] as const],
+			),
+		),
 		build,
 	};
 };

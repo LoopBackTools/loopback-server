@@ -68,6 +68,22 @@ export interface Admitted {
 	 * name no client, and a JWT gate's only where it is told how to read one (`JwtGateOptions.website`).
 	 */
 	readonly website?: boolean;
+	/**
+	 * The one mount the credential is good for, by its name, as the login issued it for that mount's
+	 * audience alone: every other path of the edge's, the inbox's API, its event socket and `/mcp`
+	 * among them, answers it as a credential that has run out (`authenticate`). Absent, it is good for
+	 * everything the gate lets it in to. Only a JWT gate says it, where it is told how
+	 * (`JwtGateOptions.only`).
+	 */
+	readonly only?: string;
+	/**
+	 * Which of the person's devices calls, where the credential is for one mount alone (`only`): what
+	 * the login names it by in the credential (`JwtGateOptions.deviceClaim`), or else the RFC 7638
+	 * thumbprint of the key that is bound to (`cnf.jkt`). Either way only that device can prove it holds
+	 * the key, and it is never anything a request says of itself. The mount takes such a caller for
+	 * that device of theirs, never for the person.
+	 */
+	readonly device?: string;
 }
 
 /**

@@ -21,6 +21,24 @@ import { NotConfigured } from "./problems.ts";
 export type MountHeaders = Readonly<Record<string, string | ServedRevisions>>;
 
 /**
+ * The headers a browser client may send to a mount's paths, and read from their answers, beyond
+ * those it declares (`Mount.cors`), each by its name.
+ */
+export interface MountCors {
+	readonly sent: ReadonlyArray<string>;
+	readonly read: ReadonlyArray<string>;
+}
+
+/**
+ * What a mount answers a caller it doesn't serve (`Mount.unserved`): a 404 with a problem of its own, by
+ * a code its clients know it by.
+ */
+export interface MountUnserved {
+	readonly code: string;
+	readonly message: string;
+}
+
+/**
  * A unit a deployment serves behind the edge, which the edge names nowhere: paths of its own, which
  * the edge answers behind its gate, a part of the edge's MCP server, and skill files beside the
  * inbox's. A deployment hands each to `createEdge`, after its ports.
@@ -47,9 +65,25 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	 * may send each to its paths, and read each from their answers (the edge's CORS); and the edge
 	 * names each, with its value, on every answer to its paths but a socket's 101, its own refusals
 	 * among them. Each is a header's name, none HTTP reads to frame or route an answer, the edge uses
-	 * itself or another mount declares, with a value a header carries (`mountHeaders`).
+	 * itself or another mount declares, with a value a header carries (`mountHttp`).
 	 */
 	readonly headers: MountHeaders;
+	/**
+	 * The headers a browser client on the inbox's origin may send to its paths beyond `headers`, and
+	 * read from their answers (`MountCors`): those only one side writes, such as `If-None-Match`,
+	 * which only a client sends, and `ETag`, which only an answer names. The edge names none of
+	 * them itself. Each is a header's name, none HTTP reads to frame or route an answer nor the edge
+	 * uses itself (`mountHttp`). Without it, a browser sends and reads its `headers` alone.
+	 */
+	readonly cors?: MountCors;
+	/**
+	 * Whether it takes the body of a request to its paths itself, as it comes, by the request's method
+	 * and path: the edge then hands it the request unread, once its gate let the caller in, and the
+	 * mount holds the body to its own size and time. A body it streams that nobody read, as one the
+	 * gate refused, or the mount answered without reading, the edge lets go of. Without it, every
+	 * body is taken in first (`MountServed.fetch`).
+	 */
+	readonly streams?: (method: string, pathname: string) => boolean;
 	/**
 	 * Its skill files, each one's text by its path, as `skills/` holds the inbox's: `<skill>/SKILL.md`
 	 * and any file beside it. Each skill's folder is the mount's own: none of the inbox's, nor another
@@ -80,9 +114,46 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	 * skills is listed. Without it, it serves everyone the gate lets in.
 	 */
 	readonly serves?: (env: E) => (admitted: Admitted) => boolean;
+	/**
+	 * What a caller it doesn't serve is answered at every one of its paths, where that is to be told from
+	 * a path no one serves: its client may keep what it has then, and wait. It is the same for each of
+	 * them, so it says nothing of the caller or their workspace. Without it, its paths are ones no one
+	 * serves.
+	 */
+	readonly unserved?: MountUnserved;
+	/**
+	 * Whom it offers its tools and skills on `/mcp`, of those it serves, as the environment the Worker
+	 * was handed says, read from it once too: any other finds them no more than one it doesn't serve
+	 * would, and is served its paths all the same. So a caller may reach what they have yet to begin
+	 * with, and their agents are shown nothing of it before. Without it, whoever it serves is offered them.
+	 */
+	readonly offers?: (env: E) => (admitted: Admitted) => boolean;
+	/**
+	 * How it opens a socket for a browser at one of its paths, as the environment the Worker was handed
+	 * says, read from it once too (`MountOpens`). Without it, an upgrade that offers a ticket is the
+	 * gate's to let in, as every other request to its paths is.
+	 */
+	readonly opens?: (env: E) => MountOpens;
 	/** What it serves a caller with, for one request: their call is all it is handed. */
 	serve(call: MountCall<Core>): MountServed;
 }
+
+/**
+ * Opens a socket for a browser at one of the mount's paths, which can't send a credential with an
+ * upgrade: it offers a ticket of the mount's instead, as a subprotocol, `loopback.ticket.<ticket>`,
+ * which the mount gave out on a path behind the gate, and its core spends. No gate let the caller in,
+ * so there is no call, and the mount reaches the core the ticket names by itself.
+ *
+ * The edge hands on only a `GET` that asks to upgrade to a WebSocket and offers a ticket, as
+ * `wrapTicket` writes one: the workspace, then the mount's own. It splits the ticket off, and hands
+ * the mount a request of its own, at the URL called, with the upgrade's own headers alone: never a
+ * cookie or a token, even where the caller sent them, and the subprotocols it offers without the
+ * ticket. `requestId` is the request's. A ticket the edge can't read, and one the mount throws
+ * `NoCore` for, are answered alike, as the inbox's event socket answers them, so a ticket made up
+ * tells no one which workspaces there are. Anything else it throws is answered as a route's failure,
+ * 500 with an incident.
+ */
+export type MountOpens = (ticket: string, request: Request, requestId: string) => Promise<Response>;
 
 /**
  * What a mount's core may be: methods alone. Each looks, as it is called, whether the caller is still
@@ -136,7 +207,10 @@ export interface MountCall<Core extends MountMethods<Core>> extends RequestScope
 export interface MountServed {
 	/**
 	 * Answers the caller's request to one of the mount's paths. Its body is in memory, at most 4 MiB:
-	 * the edge took it in (`takeIn`), and refused one it couldn't.
+	 * the edge took it in (`takeIn`), and refused one it couldn't; or, where the mount takes it as it
+	 * comes (`Mount.streams`), as the client sends it. No cache keeps the answer, whatever it says itself:
+	 * the edge writes `no-store` on it. A browser goes back to what it kept without asking, `no-cache` or
+	 * not, whoever is signed in by then.
 	 */
 	fetch(request: Request): Promise<Response>;
 	readonly mcp: McpPart;
@@ -356,17 +430,28 @@ const FIELD_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const FIELD_VALUE = /^[!-~](?:[ \t!-~]*[!-~])?$/;
 
 /**
- * Each mount's headers (`Mount.headers`), by its name, checked as the edge is made, as its paths and
- * its declarations are: a name that is no header's, a value no header carries, and a name HTTP reads
- * itself (`HTTP_HEADERS`), the edge uses itself, or any other mount declares too, or the same mount
- * twice, in any case, are refused, `NotConfigured`, naming the mount and the header.
+ * What the edge reads of a mount as it answers each request to its paths: the headers they speak,
+ * what a browser may send and read beyond them, which bodies the mount takes as they come, and what it
+ * answers a caller it doesn't serve.
  */
-export const mountHeaders = <E extends EdgeEnv>(
+export type MountHttp = Pick<Mount<EdgeEnv>, "headers" | "cors" | "streams" | "unserved">;
+
+/**
+ * Each mount's headers (`Mount.headers`, `Mount.cors`), by its name, checked as the edge is made, as
+ * its paths and its declarations are: a name that is no header's, a value no header carries, and a
+ * name HTTP reads itself (`HTTP_HEADERS`), the edge uses itself, or any other mount declares too, or
+ * the same mount twice, in any case, are refused, `NotConfigured`, naming the mount and the header.
+ * A header it lists for a browser alone is held to the same names, and may be another mount's too:
+ * the edge names none of them. Each mount's, by its name, with whether it takes a body as it comes
+ * (`Mount.streams`) and what it answers a caller it doesn't serve (`Mount.unserved`), is what the edge
+ * reads of it for each request.
+ */
+export const mountHttp = <E extends EdgeEnv>(
 	mounts: ReadonlyArray<Mount<E>>,
-): ReadonlyMap<string, MountHeaders> => {
+): ReadonlyMap<string, MountHttp> => {
 	const declared = new Map<string, string>();
 
-	for (const { name, headers } of mounts) {
+	for (const { name, headers, cors } of mounts) {
 		for (const [header, value] of Object.entries(headers)) {
 			const key = header.toLowerCase();
 
@@ -404,9 +489,46 @@ export const mountHeaders = <E extends EdgeEnv>(
 
 			declared.set(key, name);
 		}
+
+		for (const [way, listed] of [
+			["send", cors?.sent ?? []],
+			["read", cors?.read ?? []],
+		] as const) {
+			for (const header of listed) {
+				const key = header.toLowerCase();
+
+				if (!FIELD_NAME.test(header)) {
+					throw new NotConfigured(
+						`The mount "${name}" lets a browser ${way} the header ${header}, which is no header's name: one token, as RFC 9110 writes a field name.`,
+					);
+				}
+
+				if (HTTP_HEADERS.has(key)) {
+					throw new NotConfigured(
+						`The mount "${name}" lets a browser ${way} the header ${header}, which HTTP reads to frame, route or keep an answer.`,
+					);
+				}
+
+				if (EDGE_HEADERS.has(key) || key.startsWith("access-control-")) {
+					throw new NotConfigured(
+						`The mount "${name}" lets a browser ${way} the header ${header}, which the edge uses itself on every mount's paths.`,
+					);
+				}
+			}
+		}
 	}
 
-	return new Map(mounts.map(({ name, headers }) => [name, headers]));
+	return new Map(
+		mounts.map(({ name, headers, cors, streams, unserved }) => [
+			name,
+			{
+				headers,
+				...(cors !== undefined && { cors }),
+				...(streams !== undefined && { streams }),
+				...(unserved !== undefined && { unserved }),
+			},
+		]),
+	);
 };
 
 /**

@@ -71,6 +71,24 @@ export interface JwtGateOptions {
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly website?: (claims: Readonly<Record<string, unknown>>) => boolean;
 	/**
+	 * The one mount a verified token is good for, by its name, read from its claims: where the login
+	 * issues a token for that mount's own audience, one of `audience`, such as `<origin>/<its name>`, and
+	 * never as a claim on a token for the inbox's, which a gate that doesn't know the claim would take
+	 * for the whole inbox. Such a token is let in at that mount's paths alone (`Admitted.only`), and only
+	 * as DPoP, bound to its device's key: one sent as a bearer token is refused. `deviceClaim` says what
+	 * names the device (`Admitted.device`). Unset, or `undefined`, the token is good for everything.
+	 */
+	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
+	readonly only?: (claims: Readonly<Record<string, unknown>>) => string | undefined;
+	/**
+	 * The claim that names the device a token for one mount alone (`only`) is for, such as the id the
+	 * login keeps the device's sign-in under, so that what a mount says of a device can be looked up
+	 * among the person's sign-ins. Such a token without it, or with anything but a text there, is
+	 * refused. Unset, the device is named by the RFC 7638 thumbprint of the key the token is bound to,
+	 * its `cnf.jkt`.
+	 */
+	readonly deviceClaim?: string;
+	/**
 	 * The most a token may be issued to live, in seconds, as its login's own clock says it, `exp`
 	 * less `iat`, and the most its `iat` may be ahead of the edge's clock. Set, every token must
 	 * carry an `iat`, and one issued to live longer, however little of it is left, or stamped as
@@ -169,6 +187,10 @@ const SIGNED_IN_AFTER = "The token says its person signed in after it was issued
 const BOUND_AS_BEARER =
 	"The token is bound to a key: send it as `Authorization: DPoP`, with a DPoP proof.";
 
+/** Why a token for one mount alone is refused as a bearer token. */
+const ONLY_UNBOUND =
+	"The token is for one mount alone, and is good only with its device's key: send it as `Authorization: DPoP`, with a DPoP proof.";
+
 /** Why a token bound to no key is refused as DPoP. */
 const NOT_BOUND = "The token carries no key thumbprint, `cnf.jkt`, for a DPoP proof to match.";
 
@@ -264,8 +286,9 @@ const KEYS_OUT_OF_REACH =
  * (`verifyDpopRequest`), and is refused as a bearer token; a refusal of a token sent as DPoP, or of
  * a bound one sent as a bearer token, carries the DPoP challenge (RFC 9449 §7.1).
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
- * login put there, and whether its client is a website's, as `website` reads it. Keys are fetched
- * from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so
+ * login put there, whether its client is a website's, as `website` reads it, and the one mount it
+ * is good for, as `only` reads it, with its device, by `deviceClaim` or the key it is bound to. Keys
+ * are fetched from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so
  * it refuses nothing: the request dies as `RetryLater`, which asks the caller to try again and is
  * logged as a warning, never paging. A
  * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
@@ -275,7 +298,7 @@ const KEYS_OUT_OF_REACH =
  * before any claim is read, so there is one set of checks and neither kind is held to less.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
-	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds, publicOrigin } = options;
+	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds, publicOrigin, deviceClaim } = options;
 	const algorithms = options.algorithms ?? ALGORITHMS;
 
 	if (algorithms.length === 0) {
@@ -493,14 +516,35 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				});
 			}
 
-			if (presented.scheme === "DPoP") {
-				const jkt = jktOf(verified.payload);
+			// A token for one mount alone is its device's, which proves it by the key it is bound to: as a
+			// bearer token it proves nothing, and is refused.
+			const only = options.only?.(verified.payload);
 
+			if (only !== undefined && presented.scheme === "Bearer") {
+				return yield* new Unauthorized({
+					reason: ONLY_UNBOUND,
+					challenge: dpopChallenge("invalid_token"),
+				});
+			}
+
+			const jkt = presented.scheme === "DPoP" ? jktOf(verified.payload) : undefined;
+
+			if (presented.scheme === "DPoP") {
 				if (jkt === undefined) {
 					return yield* refuse(NOT_BOUND);
 				}
 
 				yield* verifyDpopRequest(request, presented.token, jkt, now, publicOrigin);
+			}
+
+			// Named by the login's own claim where the deployment says so, and never by the key instead
+			// where that is missing: a mount would take one device for two.
+			const device = deviceClaim === undefined ? jkt : stringClaim(verified.payload, deviceClaim);
+
+			if (only !== undefined && (device === undefined || device === "")) {
+				return yield* refuse(
+					`The token is for one mount alone, and must name its device in \`${deviceClaim}\`.`,
+				);
 			}
 
 			const { sub, space } = parsed.data;
@@ -518,6 +562,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				freshUntil: freshness(signedIn, now),
 				claims: verified.payload,
 				website: options.website?.(verified.payload) === true,
+				...(only !== undefined && { only, ...(device !== undefined && { device }) }),
 			};
 
 			// Once it runs out, it is refused in the scheme it was sent in, as it would be if it came again.

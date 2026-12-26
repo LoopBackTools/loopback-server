@@ -816,7 +816,12 @@ every time.
     says so. Given `website(claims)`, it says too whether the token was issued to a client whose
     code goes to a website (`Admitted.website`), which runs none of the plugin's hooks, so `/mcp`
     lists it none of the plugin's tools and answers a call to one as a call to a tool there is none
-    of; without it, no token is, and every token gate's caller keeps them. `algorithms` names the
+    of; without it, no token is, and every token gate's caller keeps them. Given `only(claims)`, it
+    says the one mount a token is good for, by its name, where the login issues a token for that
+    mount's own audience (`Admitted.only`): every other path refuses it, and it is let in only as
+    DPoP, for its device. `deviceClaim` names the claim that says which device that is, such as the
+    id the login keeps the device's sign-in under, and such a token without it is refused; unset,
+    the device is the thumbprint of the key the token is bound to. `algorithms` names the
     signatures a token may have, `EdDSA`, `ES256` and `RS256` unless it's given. With
     `ML-DSA-87-ES384` among them it takes the joined signature of RFC 10073 too
     (`@loopbacktools/server/composite`): alone, or beside the one a login is leaving while tokens
@@ -952,8 +957,24 @@ the environment, each then asked for by the caller's access and the request's id
 whom of the callers the gate let in it serves, everyone without it; and `serve(call)`, what it serves
 one of them with, a `MountServed`.
 
-The edge reads a mount's `cores` and `serves` from the environment, once, as a request first needs
-them, and the mount is handed the caller's call alone (`MountCall`), never the environment: who the
+A mount may say five things more, each left out by one that has no need of it:
+
+- **`cors`,** the headers a browser may send to its paths, and read from their answers, beyond `headers`,
+  for those only one side writes, such as `If-None-Match` and `ETag`. The edge writes none of them.
+- **`streams(method, pathname)`,** which requests' bodies it takes itself, as they come. The edge hands it
+  such a request unread once the gate let the caller in, and the mount holds the body to its own size and
+  time. The edge lets go of one nobody read.
+- **`unserved`,** the code and the message of the 404 a caller it doesn't serve is answered at its paths, so
+  its client can tell that from a path no one serves. It is the same for each of them.
+- **`offers(env)`,** whom, of those it serves, its tools and skills are listed to on `/mcp`. Anyone else it
+  serves has its paths alone, as before there is anything for their agents to act on.
+- **`opens(env)`,** how it opens a socket for a browser, which can't send a credential with an upgrade. The
+  browser offers a ticket the mount gave out behind the gate, as a subprotocol. The gate isn't asked: the
+  edge hands on the ticket and a request of its own with the upgrade's headers alone, and answers a ticket it
+  can't read as one whose workspace has no core. The mount's core spends the ticket.
+
+The edge reads a mount's `cores`, `serves`, `offers` and `opens` from the environment, once each, as a
+request first needs them, and the mount is handed the caller's call alone (`MountCall`), never the environment: who the
 gate let in and until when; the request's id, which a line the mount writes of the request names, as
 the incident its caller is told does; `waitUntil`; the deployment's budgets, so a call to its paths
 waits as long as its part's calls do and the mount reads no setting of its own; and `core()`, the core
@@ -970,7 +991,7 @@ header carries, the edge's own (any `Access-Control-` one among them), or one tw
 one mount twice, in any case.
 
 A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to a caller the mount
-serves: one connection serves them all. For each request, the edge builds its server as ever, with
+serves and offers it: one connection serves them all. For each request, the edge builds its server as ever, with
 the inbox's tools, and then hands each served mount's part, in the deployment's order, the request
 as a `MountRequest`: its id, its signal and its response stream's end, when the caller's credential
 runs out, the deployment's budgets, `failed`, which answers a call that failed as the inbox's are,
@@ -998,15 +1019,16 @@ its caller writes; and `agentRefusal` and `AgentRefusal`, the refusal an agent r
 
 A request to a mount's path is the edge's to authenticate, with its own gate: one the gate refuses
 is answered the edge's 401, whose challenge names the MCP server's resource metadata where the gate
-takes credentials from a login; one the mount serves nothing, 404 `not_found`, as a path no one
-serves; and one it serves, by the `fetch` it serves them. The deployment's admission isn't asked:
+takes credentials from a login; one whose credential is for another mount alone (`Admitted.only`), the
+same; one the mount serves nothing, 404 `not_found`, as a path no one serves, or 404 in the mount's own
+words (`unserved`); and one it serves, by the `fetch` it serves them. The deployment's admission isn't asked:
 its refusals are the inbox's. The answer has `no-store` and `nosniff`, and each header the mount
 declares, with its value, as every answer to its paths but a socket's 101 has, the edge's own 401,
 404 and 500 among them; but neither `Loopback-Revision` nor `Loopback-Build`, and a request naming
 another revision of the contract is served, as a mount's paths speak a contract of their own. Its
 CORS is the API's for the mount's headers: the inbox's origin may send `Authorization`,
-`Content-Type` and each header the mount declares, and read `Retry-After` and each of them, and none
-of the inbox's. What a mount throws is logged and answered as what a route throws (see "Logging").
+`Content-Type`, each header the mount declares and those of its `cors.sent`, and read `Retry-After`,
+each it declares and those of its `cors.read`, and none of the inbox's. What a mount throws is logged and answered as what a route throws (see "Logging").
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.

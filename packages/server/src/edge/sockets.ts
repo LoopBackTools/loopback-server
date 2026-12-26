@@ -54,6 +54,57 @@ export const bearerRefused = (refusal: Readonly<Problem>) =>
 const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
 
 /**
+ * The client's headers an upgrade is handed on with: the upgrade's own, and none of the rest, as a
+ * cookie or a token, nor the subprotocols it offers, which each says for itself.
+ */
+const upgradeHeaders = (request: Request): Headers => {
+	const headers = new Headers();
+
+	for (const [name, value] of request.headers) {
+		if (
+			UPGRADE_HEADERS.has(name) ||
+			(name.startsWith("sec-websocket-") && name !== "sec-websocket-protocol")
+		) {
+			headers.set(name, value);
+		}
+	}
+
+	return headers;
+};
+
+/**
+ * A browser's upgrade to a mount's path, with the ticket it offers, if it is a `GET` that asks to
+ * upgrade to a WebSocket and offers one (`Mount.opens`): the ticket, and the request the mount is
+ * handed, at the URL called, with the upgrade's own headers and the subprotocols offered beside the
+ * ticket, and nothing else of the client's.
+ */
+export const ticketUpgrade = (
+	request: Request,
+): { readonly ticket: string; readonly request: Request } | undefined => {
+	if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+		return undefined;
+	}
+
+	const ticket = offeredTicket(request);
+
+	if (ticket === undefined) {
+		return undefined;
+	}
+
+	const headers = upgradeHeaders(request);
+
+	const protocols = offeredProtocols(request).filter(
+		(protocol) => protocol !== "" && !protocol.startsWith(TICKET_PROTOCOL_PREFIX),
+	);
+
+	if (protocols.length > 0) {
+		headers.set("Sec-WebSocket-Protocol", protocols.join(", "));
+	}
+
+	return { ticket, request: new Request(request.url, { headers }) };
+};
+
+/**
  * Hands an inbox's socket upgrade to the core, with the core's own ticket, as it came: only the core
  * reads it, from the request's `?ticket=`. The store it names spends it and answers with its own
  * socket, onto the feed the ticket was issued for, sending the store as the ticket's holder sees it
@@ -69,16 +120,7 @@ export const forwardUpgrade = async (
 	ticket: string,
 	build: string | undefined,
 ) => {
-	const headers = new Headers();
-
-	for (const [name, value] of request.headers) {
-		if (
-			UPGRADE_HEADERS.has(name) ||
-			(name.startsWith("sec-websocket-") && name !== "sec-websocket-protocol")
-		) {
-			headers.set(name, value);
-		}
-	}
+	const headers = upgradeHeaders(request);
 
 	if (offeredProtocols(request).includes(EVENTS_PROTOCOL)) {
 		headers.set("Sec-WebSocket-Protocol", EVENTS_PROTOCOL);
