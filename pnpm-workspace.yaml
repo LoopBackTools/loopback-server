@@ -45,9 +45,9 @@ minimumReleaseAgeExclude:
 # `minimatch.makeRe`, which 11 no longer has, on the tests' own globs. Drop these once an archunit
 # release takes minimatch 11.
 #
-# hono's advisory in its adapters for AWS Lambda and Lambda@Edge, which nothing here imports: they build a
-# request's address from its Host header unchecked. hono 4.13.26 fixes it, published 2026-12-12 and two weeks
-# old on 2026-12-26. Drop this once hono is at 4.13.26 or later.
+# hono's advisory in its adapters for AWS Lambda and Lambda@Edge, which nothing here imports. Our own hono
+# has its fix; what still brings hono 4.13.19 is the older release of ours that our tests of a rollback run,
+# as it was published. Drop this once that release is one with hono 4.13.26 or later.
 auditConfig:
   ignoreGhsas:
     - GHSA-9239-v992-p74f
@@ -138,7 +138,7 @@ catalog:
   "@modelcontextprotocol/client": 2.4.0
   zod: 4.6.7
   jose: 6.2.13
-  hono: 4.13.19
+  hono: 4.13.26
   "@hono/zod-validator": 0.9.1
   secure-json-parse: 4.1.1
   semver: 7.8.6

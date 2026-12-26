@@ -36,6 +36,10 @@
   that nothing has come.
 - **A socket to a store that neither opens nor fails is given up after ten seconds.** An agent's wait then
   tries again, and an inbox is told to connect again. Until now both hung for as long as the store did.
+- **hono is at 4.13.26,** which mends an advisory in its adapters for AWS Lambda. Nothing here imports them, so no
+  deployment was open to it.
+- **`MAX_WORDS`, the room's limit on a pointer's and an edit's words, is exported** by `@loopbacktools/client` and
+  `@loopbacktools/contract/room`, beside the room's other limits. The limit itself is unchanged.
 
 ## [0.14.2] - 2026-12-25
 
