@@ -905,7 +905,7 @@ export const storeUpload = Effect.fn("Inbox.storeUpload")(
 
 		handed = true;
 		const key = fileKey(input.storeRef, claimed.uploadId);
-		yield* files.put(key, body, length, claimed.contentType);
+		yield* files.put(key, body, length, claimed);
 
 		const completed = yield* space
 			.completeUpload(claimed.uploadId, length)
@@ -1010,7 +1010,7 @@ export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 ) {
 	const spaces = yield* Spaces;
 	const files = yield* Files;
-	yield* spaces.removePerson(space, person, removal, (ref) => files.erase(ref));
+	yield* spaces.removePerson(space, person, removal, (ref, number) => files.erase(ref, number));
 });
 
 /** A page that holds nothing, as a store being erased, or not yet made, answers a person's Your turn. */

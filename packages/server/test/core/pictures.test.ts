@@ -8,7 +8,7 @@ import {
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { fileKey } from "../../src/core/files.ts";
+import { fileKey, Files } from "../../src/core/files.ts";
 import { isPictureId, pictureKey, picturesOf } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { rpcOf } from "../../src/edge/index.ts";
@@ -1152,6 +1152,9 @@ const took = async (space: string, holder: PictureHolder, bytes = png()) => {
 	return id;
 };
 
+/** What the file at `key` noted beside its type. */
+const notedAt = async (key: string) => (await env.FILES.head(key))?.customMetadata;
+
 /** The bytes and type of the file at `key`, or null. */
 const fileAt = async (key: string) => {
 	const file = await env.FILES.get(key);
@@ -1329,6 +1332,34 @@ describe("storing a holder's picture, through Images", () => {
 			contentType: "image/webp",
 			body: stripped,
 		});
+	});
+
+	it("notes the number of a person's last removal with their picture, though they have no store, so only a later one takes it, and nothing with the workspace's", async () => {
+		const space = crypto.randomUUID();
+		const keyOf = (id: string) => pictureKey(refOf(space, "dee"), id);
+		const before = await took(space, DEE);
+		expect(await notedAt(keyOf(before))).toEqual({ removal: "0" });
+
+		await core().removePerson(space, "dee", { removal: 4 });
+		expect(await picturesIn(space, DEE)).toEqual([]);
+
+		const since = await took(space, DEE);
+		expect(await notedAt(keyOf(since))).toEqual({ removal: "4" });
+		expect(await notedAt(pictureKey(refOf(space), await took(space, WORKSPACE)))).toEqual({});
+
+		const files = Files.layer(env.FILES);
+
+		const taking = (removal: number) =>
+			Effect.runPromise(
+				Effect.gen(function* () {
+					yield* (yield* Files).erase(refOf(space, "dee"), removal);
+				}).pipe(Effect.provide(files)),
+			);
+
+		await taking(4);
+		expect(await picturesIn(space, DEE)).toEqual([keyOf(since)]);
+		await taking(5);
+		expect(await picturesIn(space, DEE)).toEqual([]);
 	});
 
 	it("stores a picture id once: a store of it again leaves the first, however much is stored between, so a keep naming it as held still sees what was stored after it", async () => {

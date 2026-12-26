@@ -238,8 +238,11 @@ people's asks can share one: outside its store an ask is named by its owner and 
   `standing`, the highest number the store holds of anyone's removal, for the host's next to go
   above. The store's rooms (`finishRooms`) and its erasure (`erase`) leave a store that noted the
   removal's number or a higher (`goesWith`), and cut nothing short in it. A store that registered on
-  code before the number asks for it with its person's next call, once a wake until it is told, and
-  goes with any removal until then. The files kept for them note no number yet. Code before this
+  code before the number has noted none and goes with any removal, as none that had one has erased
+  it. A file notes the number in R2's own metadata (`FileNotes`): an upload the one its store noted,
+  read as its ticket is claimed, before its first byte, and a picture the one the workspace's store
+  holds of its person, as they may have one before they have a store. A removal leaves each that
+  noted its number or a higher (`Files.erase`), and takes one that noted none. Code before this
   counts `departures.epoch` up by itself, but not where `away` is 1, so each row is written with 0:
   taken back to it, it counts every removal, and taken forward again, the next number is above what
   it counted.

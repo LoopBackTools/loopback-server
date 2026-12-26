@@ -1095,8 +1095,10 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * at once, before a byte is read or Images asked, and that picture, and when it was stored, stay
 	 * as they were. A body it refuses or answers unread is let go, so the stream it comes from ends.
 	 * A holder of neither kind, an id not shaped like one and a length that isn't a whole number of
-	 * bytes are the host's bug, answered `CallInvalid`. It makes no store and registers no one. The
-	 * body is spent by the first run, so it is never made again with the same arguments.
+	 * bytes are the host's bug, answered `CallInvalid`. It makes no store of a person's and registers no
+	 * one: the workspace's store tells the number of a person's last removal, which their picture
+	 * notes, so a later removal alone takes it. The body is spent by the first run, so it is never made
+	 * again with the same arguments.
 	 */
 	setPicture(
 		space: string,

@@ -110,7 +110,9 @@ const putOver = (bucket: R2Bucket, key: string) => {
 
 	return Effect.runPromise(
 		Effect.gen(function* () {
-			yield* (yield* Files).put(key, new Response(patterned(size)).body!, size, "video/mp4");
+			yield* (yield* Files).put(key, new Response(patterned(size)).body!, size, {
+				contentType: "video/mp4",
+			});
 		}).pipe(Effect.provide([Files.layer(bucket), loggerLayer(CORE)])),
 	);
 };
@@ -340,7 +342,7 @@ describe("files on R2 that fails now and then", () => {
 
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				yield* (yield* Files).put(key, body, size, "video/mp4");
+				yield* (yield* Files).put(key, body, size, { contentType: "video/mp4" });
 			}).pipe(Effect.provide(Files.layer(env.FILES))),
 		);
 
@@ -448,7 +450,7 @@ describe("files on R2 that fails now and then", () => {
 
 			const ended = await Effect.runPromise(
 				Effect.gen(function* () {
-					return yield* (yield* Files).put(key, body, size, "video/mp4").pipe(
+					return yield* (yield* Files).put(key, body, size, { contentType: "video/mp4" }).pipe(
 						Effect.as("stored"),
 						Effect.catchTag("UploadTooSlow", () => Effect.succeed("too slow")),
 					);
@@ -507,7 +509,9 @@ describe("files on R2 that fails now and then", () => {
 		const putOnce = (values: ReadonlyArray<number>) =>
 			Effect.runPromise(
 				Effect.gen(function* () {
-					yield* (yield* Files).putOnce(key, Uint8Array.from(values), "image/webp");
+					yield* (yield* Files).putOnce(key, Uint8Array.from(values), {
+						contentType: "image/webp",
+					});
 				}).pipe(Effect.provide(Files.layer(flaky(env.FILES, 1)))),
 			);
 

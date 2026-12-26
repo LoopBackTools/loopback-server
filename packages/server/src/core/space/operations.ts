@@ -82,6 +82,7 @@ import { outboxDue, recordChanges } from "./events.ts";
 import { attentionDue } from "./attention.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
+import { IdentityStore } from "./outbox-store.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay-queue.ts";
 import { roomClosed, roomJudged, roomWaited } from "./rooms.ts";
@@ -155,6 +156,8 @@ export interface ClaimedUpload {
 	readonly uploadId: string;
 	readonly contentType: UploadType;
 	readonly maxBytes: number;
+	/** The number of the person's last removal that the store noted, which the file is to note too. */
+	readonly removal: number;
 }
 
 /** A fresh 256-bit secret, URL- and subprotocol-safe. */
@@ -1160,6 +1163,7 @@ export const claimUpload = Effect.fn("Space.claimUpload")(function* (
 		uploadId: upload.id,
 		contentType: upload.contentType,
 		maxBytes: upload.maxBytes,
+		removal: Option.getOrElse(yield* (yield* IdentityStore).noted, () => 0),
 	};
 
 	return claimed;

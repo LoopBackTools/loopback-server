@@ -40,8 +40,8 @@
   deployment was open to it.
 - **A person's removal that goes on late no longer takes what is theirs since they came back.** A run of
   `removePerson` could hang, be made again and done, and go on once the person was back: it then took their new
-  asks, groups and shares. Each removal now has a number, and takes only what is from before it. The core gives it, so
-  `removePerson(space, person)` stays as it is and a deployment has nothing to set. A host that counts its
+  asks, files, picture, groups and shares. Each removal now has a number, and takes only what is from before it.
+  The core gives it, so `removePerson(space, person)` stays as it is and a deployment has nothing to set. A host that counts its
   removals itself may name the number, `removePerson(space, person, { removal })`: then a call that only arrives
   once they are back takes nothing either. A removal that came late fails with the new code `RemovalLate`, whose
   `standing` is the highest number the workspace holds. Without a number of its own, a host looks whether the

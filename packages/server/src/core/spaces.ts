@@ -207,9 +207,9 @@ export interface StoreAccess {
 	 * the removal fails as the first that failed did; one erased meanwhile, as its owner was
 	 * removed, is passed over, and never made to learn whose it is. Then their own store is erased,
 	 * its sockets closed, its alarm and every pending relay and outbox row with it; then
-	 * `alongside` runs with its ref, for its files; and last the registry lets them go, taking
-	 * every pointer of their own principal with it (`endRemoval`). Each step is safe to run again,
-	 * and the mark, their place in the registry and their own pointers stay until the last, so a
+	 * `alongside` runs with its ref and the removal's number, for its files; and last the registry
+	 * lets them go, taking every pointer of their own principal with it (`endRemoval`). Each step is
+	 * safe to run again, and the mark, their place in the registry and their own pointers stay until the last, so a
 	 * run that stops anywhere is finished by the next. Meanwhile no ask is shared with them anew:
 	 * the core refuses a share naming them, and a relay naming them sets no pointer of theirs and
 	 * has its owner's store let them go. Nor does any share made before the removal began reach
@@ -231,7 +231,7 @@ export interface StoreAccess {
 		space: string,
 		person: string,
 		removal: number | undefined,
-		alongside: (ref: string) => Effect.Effect<void>,
+		alongside: (ref: string, removal: number) => Effect.Effect<void>,
 	) => Effect.Effect<void, RemovalLate>;
 	/**
 	 * The same stores, each call to one carrying `edgeBuild`, the build of the edge whose call the
@@ -511,7 +511,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					space: string,
 					person: string,
 					removal: number | undefined,
-					alongside: (ref: string) => Effect.Effect<void>,
+					alongside: (ref: string, removal: number) => Effect.Effect<void>,
 				) {
 					const workspace = spaceClient(
 						(options) => workspaceStub(space, options),
@@ -536,7 +536,7 @@ export class Spaces extends Context.Service<Spaces, StoreAccess>()("loopback/Spa
 					}
 
 					// Whether or not they have a store, their host may have kept a picture of theirs.
-					yield* alongside(refOf(space, person));
+					yield* alongside(refOf(space, person), number);
 					yield* workspace.endRemoval(person, number);
 				}),
 				calledThrough: (edgeBuild) => reaching({ ...version, edgeBuild }),

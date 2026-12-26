@@ -17,17 +17,17 @@ export class IdentityStore extends Context.Service<
 		readonly read: Effect.Effect<Option.Option<StoreName>>;
 		/**
 		 * Records the store's name, unless one is recorded already, and notes with a person's the number
-		 * of their last removal as their store registered (`Registered.removal`), unless it noted one.
-		 * One statement writes both, so no store that registers knows its name without the number.
+		 * of their last removal as their store registered (`Registered.removal`).
 		 */
 		readonly record: (name: StoreName, removal?: number) => Effect.Effect<void>;
-		/** Whether the store noted a removal's number: one that registered on code before it hasn't. */
-		readonly noted: Effect.Effect<boolean>;
+		/** The removal's number the store noted: none for one that registered on code before it. */
+		readonly noted: Effect.Effect<Option.Option<number>>;
 		/**
 		 * Whether the store goes with its person's removal numbered `removal`: it noted a lower number,
-		 * or none, or knows no name. One that noted that number or a higher is that of someone who is
-		 * back, and a run of the removal still going has no more to do with it. With no number, as when
-		 * the whole workspace is erased, any goes.
+		 * or none, or knows no name. One that noted none registered on code before the number, and no
+		 * numbered removal has erased it, or it would have registered anew. One that noted that number
+		 * or a higher is that of someone who is back, and a run of the removal still going has no more
+		 * to do with it. With no number, as when the whole workspace is erased, any goes.
 		 */
 		readonly goesWith: (removal?: number) => Effect.Effect<boolean>;
 	}
@@ -49,20 +49,15 @@ export class IdentityStore extends Context.Service<
 					stored,
 				),
 				record: ({ space, person }, removal) =>
-					Effect.gen(function* () {
-						yield* sql`
-							INSERT INTO identity (space, person, removal)
-							SELECT ${space}, ${person ?? ""}, ${removal ?? null}
-							WHERE NOT EXISTS (SELECT 1 FROM identity)
-						`;
-
-						// One that registered on code before the number has its name already.
-						if (removal !== undefined) {
-							yield* sql`UPDATE identity SET removal = ${removal} WHERE removal IS NULL`;
-						}
-					}).pipe(stored),
-				noted: sql`SELECT 1 FROM identity WHERE removal IS NOT NULL LIMIT 1`.pipe(
-					Effect.map((rows) => rows.length > 0),
+					sql`
+						INSERT INTO identity (space, person, removal)
+						SELECT ${space}, ${person ?? ""}, ${removal ?? null}
+						WHERE NOT EXISTS (SELECT 1 FROM identity)
+					`.pipe(Effect.asVoid, stored),
+				noted: sql<{ readonly removal: number }>`
+					SELECT removal FROM identity WHERE removal IS NOT NULL LIMIT 1
+				`.pipe(
+					Effect.map(([row]) => Option.fromUndefinedOr(row?.removal)),
 					stored,
 				),
 				goesWith: (removal) =>

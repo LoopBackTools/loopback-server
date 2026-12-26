@@ -55,9 +55,34 @@ const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
  * The most of an upload the core holds at once, as it sends it on: R2's smallest part of a multipart
  * upload, all of which but the last must be one size. Holding a part is what lets it be tried again,
  * as the body it came from is a stream, read once. Every upload an isolate is storing holds its own,
- * so a dozen or so large ones at once could run it out of its 128 MB.
+ * whatever its file's size: forty at once in one isolate went through, measured on 26 December 2026.
  */
 export const PART_BYTES = 5 * 1024 * 1024;
+
+/** What R2 keeps with a file: its type and, for a person's, the number of their last removal. */
+export interface FileNotes {
+	readonly contentType: string;
+	/**
+	 * The number of the person's last removal as the file was on its way, 0 for someone never removed:
+	 * a removal takes only a file that noted a lower number than its own (`Files.erase`). None for the
+	 * workspace's own, which no removal takes.
+	 */
+	readonly removal?: number;
+}
+
+/** What R2 is handed with a file, in the same words whichever way it is stored. */
+const optionsOf = ({ contentType, removal }: FileNotes) => ({
+	httpMetadata: { contentType },
+	...(removal !== undefined && { customMetadata: { removal: String(removal) } }),
+});
+
+type FileOptions = ReturnType<typeof optionsOf>;
+
+/**
+ * The number a listed file noted (`FileNotes.removal`): 0 for one that noted none, stored by code before
+ * the number, so any removal takes it.
+ */
+const notedBy = (file: R2Object): number => Number(file.customMetadata?.["removal"] ?? 0);
 
 /**
  * An upload's body, read a part at a time, and held to the length it was sent with and to the time each
@@ -151,11 +176,11 @@ const storeWhole = Effect.fnUntraced(function* (
 	key: string,
 	sent: Sent,
 	length: number,
-	contentType: string,
+	options: FileOptions,
 ) {
 	const bytes = yield* sent.next(length);
 	yield* sent.ended;
-	yield* tried(() => bucket.put(key, bytes, { httpMetadata: { contentType } }));
+	yield* tried(() => bucket.put(key, bytes, options));
 });
 
 /**
@@ -171,11 +196,9 @@ const storeInParts = Effect.fnUntraced(function* (
 	key: string,
 	sent: Sent,
 	length: number,
-	contentType: string,
+	options: FileOptions,
 ) {
-	const upload = yield* tried(() =>
-		bucket.createMultipartUpload(key, { httpMetadata: { contentType } }),
-	);
+	const upload = yield* tried(() => bucket.createMultipartUpload(key, options));
 
 	yield* Effect.gen(function* () {
 		const sizes = Array.from({ length: Math.ceil(length / PART_BYTES) }, (_, index) =>
@@ -222,7 +245,7 @@ export class Files extends Context.Service<
 			key: string,
 			body: ReadableStream<Uint8Array>,
 			length: number,
-			contentType: string,
+			notes: FileNotes,
 		) => Effect.Effect<void, UploadIncomplete | UploadTooSlow>;
 		/**
 		 * Stores `bytes` only if nothing is stored at `key`: R2's own precondition (`If-None-Match: *`),
@@ -230,7 +253,7 @@ export class Files extends Context.Service<
 		 * is already there, which is success, the first left as it was. R2 failing is tried again, and
 		 * then a defect: a try after one R2 applied finds the file there.
 		 */
-		readonly putOnce: (key: string, bytes: Uint8Array, contentType: string) => Effect.Effect<void>;
+		readonly putOnce: (key: string, bytes: Uint8Array, notes: FileNotes) => Effect.Effect<void>;
 		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
 		/**
@@ -286,10 +309,12 @@ export class Files extends Context.Service<
 			own: ReadonlyArray<string>,
 		) => Effect.Effect<Option.Option<string>>;
 		/**
-		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
-		 * run left, so R2 failing it is tried again, from the start, and then a defect.
+		 * Deletes every file a store holds, named by its ref: for a removal of its person, those that
+		 * noted a lower number than its own (`removal`), as any other was stored since they are back.
+		 * Running it again finishes what a failed run left, so R2 failing it is tried again, from the
+		 * start, and then a defect.
 		 */
-		readonly erase: (storeRef: string) => Effect.Effect<void>;
+		readonly erase: (storeRef: string, removal?: number) => Effect.Effect<void>;
 	}
 >()("loopback/Files") {
 	/** The files `bucket` holds, each part of an upload arriving within `withinMs`. */
@@ -301,25 +326,26 @@ export class Files extends Context.Service<
 					key: string,
 					body: ReadableStream<Uint8Array>,
 					length: number,
-					contentType: string,
+					notes: FileNotes,
 				) {
 					const sent = readerOf(body, withinMs);
+					const options = optionsOf(notes);
 
 					yield* (
 						length <= PART_BYTES
-							? storeWhole(bucket, key, sent, length, contentType)
-							: storeInParts(bucket, key, sent, length, contentType)
+							? storeWhole(bucket, key, sent, length, options)
+							: storeInParts(bucket, key, sent, length, options)
 					).pipe(Effect.ensuring(Effect.promise(sent.letGo)));
 				}),
 				putOnce: Effect.fn("Files.putOnce")(function* (
 					key: string,
 					bytes: Uint8Array,
-					contentType: string,
+					notes: FileNotes,
 				) {
 					// Null is the precondition failing, a file already there, and is not read as a failure.
 					yield* tried(() =>
 						bucket.put(key, bytes, {
-							httpMetadata: { contentType },
+							...optionsOf(notes),
 							onlyIf: new Headers({ "If-None-Match": "*" }),
 						}),
 					);
@@ -395,8 +421,14 @@ export class Files extends Context.Service<
 							return Option.none();
 						}),
 				),
-				erase: Effect.fn("Files.erase")((storeRef: string) =>
-					tried(() => deleteListed(bucket, filesOf(storeRef), () => true)),
+				erase: Effect.fn("Files.erase")((storeRef: string, removal?: number) =>
+					tried(() =>
+						deleteListed(
+							bucket,
+							filesOf(storeRef),
+							(file) => removal === undefined || notedBy(file) < removal,
+						),
+					),
 				),
 			}),
 		);
@@ -405,7 +437,8 @@ export class Files extends Context.Service<
 /**
  * Deletes every file under a prefix that `doomed` picks, a page of listings at a time, each listed
  * from past the last key of the one before it: listed from the start again, a page that held only
- * files it leaves would come back for good.
+ * files it leaves would come back for good. Each is listed with what was noted with it (`FileNotes`),
+ * for which R2 may list fewer to a page.
  */
 const deleteListed = async (
 	bucket: R2Bucket,
@@ -413,9 +446,12 @@ const deleteListed = async (
 	doomed: (listed: R2Object) => boolean,
 	after?: string,
 ): Promise<void> => {
-	const listed = await bucket.list(
-		after === undefined ? { prefix, limit: 1000 } : { prefix, limit: 1000, startAfter: after },
-	);
+	const listed = await bucket.list({
+		prefix,
+		limit: 1000,
+		include: ["customMetadata"],
+		...(after !== undefined && { startAfter: after }),
+	});
 
 	const keys = listed.objects.filter(doomed).map(({ key }) => key);
 

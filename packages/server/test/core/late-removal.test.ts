@@ -1,18 +1,22 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports, waitUntil } from "cloudflare:workers";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Effect, Predicate } from "effect";
+import { Effect, Layer, Predicate } from "effect";
 import type { RemovalLate } from "../../src/core/domain/errors.ts";
-import { Files } from "../../src/core/files.ts";
+import { Files, filesOf, PART_BYTES } from "../../src/core/files.ts";
 import { removePerson } from "../../src/core/inbox.ts";
+import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { runInStore } from "../../src/core/space/object.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
+import { rpcOf } from "../../src/edge/index.ts";
 import { CODE_TEXT, RPC_REVISION } from "../../src/log/service.ts";
-import { ok } from "./answered.ts";
-import { core, rawCore } from "./binding.ts";
+import { coreCalls } from "../../src/rpc/calls.ts";
+import { issuedUpload, ok } from "./answered.ts";
+import { core, rawCore, TEST_CALLER } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { png } from "./images.ts";
 import { drain, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 import type { Person } from "./worker.ts";
 
@@ -37,6 +41,7 @@ const STEPS = [
 	"beginning the removal",
 	"finishing her rooms",
 	"erasing her store",
+	"erasing her files",
 	"ending the removal",
 ] as const;
 
@@ -131,10 +136,22 @@ const heldBefore = (space: string, step: Step, removal?: number) => {
 		waitUntil,
 	);
 
-	const removed = run(
-		outcomeOf(
-			removePerson(space, "ada", removal).pipe(Effect.provide([Files.layer(env.FILES), stores])),
+	const files = Layer.effect(
+		Files,
+		Effect.map(Files, (real) =>
+			Files.of({
+				...real,
+				erase: (ref, number) =>
+					Effect.andThen(
+						Effect.promise(() => reaching("erasing her files")),
+						real.erase(ref, number),
+					),
+			}),
 		),
+	).pipe(Layer.provide(Files.layer(env.FILES)));
+
+	const removed = run(
+		outcomeOf(removePerson(space, "ada", removal).pipe(Effect.provide([files, stores]))),
 	);
 
 	return {
@@ -167,6 +184,47 @@ const asks = async (space: string, person: string, question: string) => {
 	return asked.id;
 };
 
+/** Has ada's agent upload a file of `size` bytes in `space`. */
+const uploads = async (space: string, size = 3) => {
+	const caller = callerFor("ada", space);
+	const { storeRef, token } = issuedUpload(await core().createUpload(caller, "video/mp4"));
+
+	const stored = await core().Uploads_store(caller, {
+		storeRef,
+		token,
+		"Content-Type": "video/mp4",
+		length: size,
+		body: new Response(new Uint8Array(size)).body,
+	});
+
+	expect(stored.status).toBe(201);
+};
+
+/** Has the host store a picture of ada's in `space`. */
+const pictures = async (space: string) => {
+	const image = png();
+
+	const stored = await coreCalls(rpcOf(env.IMAGES_CORE), TEST_CALLER).setPicture(
+		space,
+		{ kind: "person", person: "ada" },
+		"A".repeat(22),
+		new Response(image).body!,
+		image.byteLength,
+	);
+
+	expect(stored.status).toBe(201);
+};
+
+/** What each of ada's files in `space` weighs and noted, the smallest first. */
+const filesIn = async (space: string) => {
+	const ref = personRef(exports.Person.idFromName(personName(space, "ada")).toString());
+	const { objects } = await env.FILES.list({ prefix: filesOf(ref), include: ["customMetadata"] });
+
+	return objects
+		.map(({ size, customMetadata }) => ({ size, noted: customMetadata }))
+		.toSorted((a, b) => a.size - b.size);
+};
+
 /** Puts ada in a group of `space`, and has bo share an ask of his with her by name. */
 const letsHerIn = async (space: string) => {
 	const bo = callerFor("bo", space);
@@ -193,9 +251,11 @@ const letsHerIn = async (space: string) => {
 	await drain(personStub(space, "bo"), "relay");
 };
 
-/** Has ada come back to `space`, with an ask, a group and an ask shared with her. */
+/** Has ada come back to `space`, with an ask, a file, a picture, a group and an ask shared with her. */
 const comesBack = async (space: string) => {
 	await asks(space, "ada", "Now that you're back?");
+	await uploads(space);
+	await pictures(space);
 	await letsHerIn(space);
 };
 
@@ -217,7 +277,7 @@ const hersIn = async (space: string) => {
 		asks: storage.sql.exec("SELECT 1 FROM asks").toArray().length,
 	}));
 
-	return { ...inWorkspace, ...inHers };
+	return { ...inWorkspace, ...inHers, files: (await filesIn(space)).length };
 };
 
 const BACK = {
@@ -227,6 +287,7 @@ const BACK = {
 	removals: 0,
 	known: 1,
 	asks: 1,
+	files: 2,
 };
 
 const GONE = {
@@ -236,6 +297,7 @@ const GONE = {
 	removals: 0,
 	known: 0,
 	asks: 0,
+	files: 0,
 };
 
 /** The number of ada's last removal from `space`, and what her store noted as it registered. */
@@ -272,6 +334,42 @@ describe("a run of a person's removal that goes on once they are back", () => {
 		await held.removed;
 
 		expect(await hersIn(space)).toEqual(BACK);
+	});
+
+	it("leaves the files she uploaded since, of one part and of several, which the next takes", async () => {
+		const space = crypto.randomUUID();
+		await asks(space, "ada", "Before you went?");
+		await uploads(space);
+		await uploads(space, PART_BYTES + 1);
+		const none = { removal: "0" };
+
+		expect(await filesIn(space)).toEqual([
+			{ size: 3, noted: none },
+			{ size: PART_BYTES + 1, noted: none },
+		]);
+
+		const held = heldBefore(space, "erasing her store");
+		await held.atStep();
+		await core().removePerson(space, "ada");
+		expect(await filesIn(space)).toEqual([]);
+
+		await uploads(space);
+		await uploads(space, PART_BYTES + 1);
+		const first = { removal: "1" };
+
+		const since = [
+			{ size: 3, noted: first },
+			{ size: PART_BYTES + 1, noted: first },
+		];
+
+		expect(await filesIn(space)).toEqual(since);
+
+		held.release();
+		await held.removed;
+		expect(await filesIn(space)).toEqual(since);
+
+		await core().removePerson(space, "ada");
+		expect(await filesIn(space)).toEqual([]);
 	});
 
 	it.each(STEPS)(
@@ -558,21 +656,7 @@ describe("a person's store registering with the workspace's", () => {
 		expect((await numbersIn(space)).noted).toEqual([{ removal: 4 }]);
 	});
 
-	it("asks for it once it wakes, having registered on code before it, and stays from then on", async () => {
-		const space = crypto.randomUUID();
-		await core().removePerson(space, "ada");
-		await comesBack(space);
-		await unnoted(space);
-		await evictDurableObject(personStub(space, "ada"));
-
-		ok(await core().Snapshots_read(callerFor("ada", space), {}));
-
-		expect((await numbersIn(space)).noted).toEqual([{ removal: 1 }]);
-		await personStub(space, "ada").erase(1);
-		expect(await hersIn(space)).toEqual(BACK);
-	});
-
-	it("goes with any removal until it is told", async () => {
+	it("goes with any removal, having registered on code before the number", async () => {
 		const space = crypto.randomUUID();
 		await asks(space, "ada", "Before you went?");
 		await unnoted(space);

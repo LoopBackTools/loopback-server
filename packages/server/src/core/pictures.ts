@@ -10,7 +10,7 @@ import { withoutMetadata } from "./domain/webp.ts";
 import { Files, filesOf } from "./files.ts";
 import { refusal } from "./inbox.ts";
 import type { Answer, FileAnswer, PictureChanged, PictureHolder } from "../rpc/types.ts";
-import { Spaces } from "./spaces.ts";
+import { NO_READER, Spaces } from "./spaces.ts";
 import type { StoreAccess } from "./spaces.ts";
 
 /**
@@ -161,6 +161,23 @@ export const read = Effect.fn("Pictures.read")(function* (ref: string, id: strin
 	return yield* (yield* Files).get(pictureKey(ref, id));
 });
 
+/**
+ * The number of the last removal of a picture's holder, for the picture to note (`FileNotes.removal`):
+ * the workspace's store tells it, as a person may have a picture before they have a store. Someone
+ * being removed has none there, so theirs goes with that removal, as 0 does with any. The workspace's
+ * own notes none.
+ */
+const removalOf = Effect.fnUntraced(function* (space: string, holder: PictureHolder) {
+	if (holder.kind === "workspace") {
+		return undefined;
+	}
+
+	const { person } = holder;
+	const { epochs } = yield* (yield* Spaces).workspace(space, NO_READER).sharingWith([person]);
+
+	return epochs[person] ?? 0;
+});
+
 /** Bytes as a stream of one chunk, which leaves them as they are: a byte stream would take them. */
 const streamOf = (bytes: Uint8Array) =>
 	new ReadableStream<Uint8Array>({
@@ -179,8 +196,12 @@ export const put = Effect.fn("Pictures.put")(function* (
 	ref: string,
 	id: string,
 	bytes: Uint8Array,
+	removal?: number,
 ) {
-	yield* (yield* Files).putOnce(pictureKey(ref, id), bytes, "image/webp");
+	yield* (yield* Files).putOnce(pictureKey(ref, id), bytes, {
+		contentType: "image/webp",
+		...(removal !== undefined && { removal }),
+	});
 });
 
 /** The id of the holder's picture whose key this is, under their ref. */
@@ -399,6 +420,7 @@ const bytesOf = (body: ReadableStream<Uint8Array>, length: number) =>
  * - an id the holder has a picture at is answered 201 at once, as the store that put it there was,
  *   before a byte is read, and the body let go: an id names one stored picture for good (`put`), so
  *   a copy delivered again, or stored again as a host converges, costs no read and no transform;
+ * - the number of a person's last removal is read, for the picture to note (`removalOf`);
  * - the body is read to its bytes, at most the 10 MB `length` allows, and refused unless it is
  *   exactly that long;
  * - Images reads their type and size from them, and only those a picture may be pass;
@@ -440,6 +462,8 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 		if (yield* (yield* Files).has(pictureKey(ref, id))) {
 			return taken(id);
 		}
+
+		const removal = yield* removalOf(space, holder);
 
 		reading = true;
 		const bytes = yield* bytesOf(body, length);
@@ -483,7 +507,7 @@ export const setPicture = Effect.fn("Pictures.setPicture")(
 			return unreadable();
 		}
 
-		yield* put(ref, id, picture.value);
+		yield* put(ref, id, picture.value, removal);
 
 		return taken(id);
 	},
