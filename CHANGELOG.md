@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.14.3] - DATE
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.14.0 has nothing to set, but for one whose Messages core is a Worker
+of its own (`LOOPBACK_STORE_LOCATION`, below), and its edge serves cores on 0.14.0 as they are. 0.14.1 and 0.14.2
+were never published: what they held is here.
+
 - **A store that waits for an answer from elsewhere no longer keeps its other calls out.** A person's store asked
   its workspace's store to register it, and a store being erased handed its attention hints to the port, while
   neither took any call. Where no answer came, the platform reset the store after 30 seconds. Both now wait while
@@ -45,21 +52,16 @@
   removals itself may name the number, `removePerson(space, person, { removal })`: then a call that only arrives
   once they are back takes nothing either. A removal that came late fails with the new code `RemovalLate`, whose
   `standing` is the highest number the workspace holds. Without a number of its own, a host looks whether the
-  person is still out right before it calls.
+  person is still out right before it calls. This holds for a workspace once its core runs this version: an older
+  core behind a new edge takes no notice of the number.
 - **On Messages' boards too, a person's removal takes only what is from before it.** `removePerson` of the Messages
   core takes the same number, gives one where the host names none, and fails with `RemovalLate` in the same way.
   A name claimed since, and its posts, stay. A claim that was on its way as a removal reached its board is
   refused as one to try again. A workspace keeps the id and the number of each person's last removal until it is
-  erased, and nothing else of them. Boards and directories change by themselves as they are next used.
+  erased, and nothing else of them. Boards and directories change by themselves as they are next used, once
+  Messages' core runs this version.
 - **`MAX_WORDS`, the room's limit on a pointer's and an edit's words, is exported** by `@loopbacktools/client` and
   `@loopbacktools/contract/room`, beside the room's other limits. The limit itself is unchanged.
-
-## [0.14.2] - 2026-12-25
-
-Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
-cores' RPC at revision 2. Only the client has changed: a deployment on 0.14.1 has nothing to set, and its edge
-serves cores on 0.14.1 as they are.
-
 - **An inbox that has stopped says so.** After a refusal no wait would change, such as a 403 for someone no
   longer in the workspace, the client followed the inbox no more and its last state went on reading `live` or
   `reconnecting`. `InboxState.status` is now `stopped` from then on, with why in `refusal`, and the feeds say it
@@ -67,13 +69,6 @@ serves cores on 0.14.1 as they are.
 - **A sign-in that is over is no longer asked for without end.** A 401 was tried again every ten seconds for as
   long as the page was open. Six in a row, about a quarter of a minute, now stop the inbox, or end a room as
   `refused`; anything else in between starts the count again.
-
-## [0.14.1] - 2026-12-25
-
-Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
-cores' RPC at revision 2. A deployment on 0.14.0 has nothing to set, and its edge serves cores on 0.14.0 as they
-are.
-
 - **A server taken back to an earlier release no longer says that a thread doesn't exist** when a later release
   wrote on it what this one can't read. No list showed such a thread, and still none does; but one asked for by
   its id was answered `not_found`, so an agent asked its person the same thing again. Its person, and their
