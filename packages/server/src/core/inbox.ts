@@ -33,8 +33,8 @@ import type {
 import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
 import { ASK_UNAVAILABLE, AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
-import { fileKey, Files, PART_BYTES, PART_WITHIN_MS } from "./files.ts";
-import { CORE_EVENTS_PATH } from "../rpc/types.ts";
+import { fileKey, Files, PART_BYTES } from "./files.ts";
+import { CORE_EVENTS_PATH, MAX_BODY_MS } from "../rpc/types.ts";
 import type {
 	Answer,
 	AskSearch,
@@ -850,7 +850,7 @@ const tooLarge = () =>
 	);
 
 /** What the sender of a file that took too long is told: its URL is spent, so it needs another. */
-const TOO_SLOW = `The file took too long to arrive: each ${PART_BYTES / 1024 / 1024} MB of it may take ${PART_WITHIN_MS / 1000} seconds. Ask for a new upload URL, then send the file again.`;
+const TOO_SLOW = `The file took too long to arrive: each ${PART_BYTES / 1024 / 1024} MB of it may take ${MAX_BODY_MS / 1000} seconds. Ask for a new upload URL, then send the file again.`;
 
 /**
  * Stores an image or video against an upload ticket. The store is named by its ref, as the upload

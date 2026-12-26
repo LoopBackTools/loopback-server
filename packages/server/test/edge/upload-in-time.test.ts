@@ -1,8 +1,7 @@
 // An upload whose bytes stop coming, through the edge and the core's binding, as a deployment serves
 // it: held to the core's own time for a part, so the test takes that long.
 import { describe, expect, it } from "vitest";
-import { PART_WITHIN_MS } from "../../src/core/files.ts";
-import { uploadPath } from "../../src/edge/index.ts";
+import { MAX_BODY_MS, uploadPath } from "../../src/edge/index.ts";
 import { issuedUpload } from "../core/answered.ts";
 import { api, core, deploy, fetchEdge, ORIGIN, OWNER, ownerRef } from "./helpers.ts";
 
@@ -35,10 +34,10 @@ describe("an upload whose bytes stop coming", () => {
 				message:
 					"The file took too long to arrive: each 5 MB of it may take 60 seconds. Ask for a new upload URL, then send the file again.",
 			});
-			expect(Date.now() - started).toBeGreaterThanOrEqual(PART_WITHIN_MS - 1000);
+			expect(Date.now() - started).toBeGreaterThanOrEqual(MAX_BODY_MS - 1000);
 			expect((await api(`/files/${issued.uploadId}?owner=owner`)).status).toBe(404);
 			await writer.abort(new Error("The test is done.")).catch(() => undefined);
 		},
-		PART_WITHIN_MS + 30_000,
+		MAX_BODY_MS + 30_000,
 	);
 });

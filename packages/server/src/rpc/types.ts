@@ -897,6 +897,13 @@ export interface AgentOperations {
 }
 
 /**
+ * The longest a request's body may take to arrive, in ms, which is as long as a client waits for an
+ * answer's first byte. The edge holds each body it reads to it (`Budgets.bodyMs`). An upload's it hands
+ * on unread (`CoreCalls.storeUpload`), and the core holds each part of that one to it.
+ */
+export const MAX_BODY_MS = 60_000;
+
+/**
  * Where the core serves an inbox's event socket, `CoreCalls.fetch`: this path, with the ticket in
  * `?ticket=`. A caller builds its request with `eventsUpgrade`.
  */

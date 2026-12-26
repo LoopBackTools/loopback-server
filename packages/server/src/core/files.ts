@@ -1,6 +1,7 @@
 import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { SafeMessage } from "../log/index.ts";
+import { MAX_BODY_MS } from "../rpc/types.ts";
 import { UploadIncomplete, UploadTooSlow } from "./domain/errors.ts";
 
 /**
@@ -59,16 +60,11 @@ const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
 export const PART_BYTES = 5 * 1024 * 1024;
 
 /**
- * How long each part of an upload may take to arrive, and its end once every part has: a minute, as
- * long as any other request's body may take (`MAX_BODY_MS`, ../edge/budgets.ts). A part comes in that
- * on a line that sends 0.7 Mbit/s. It is each part's own, so a video of 50 MB has ten of them, and the
- * same line sends that too. Only waiting for the body counts, never R2 storing what came.
- */
-export const PART_WITHIN_MS = 60_000;
-
-/**
  * An upload's body, read a part at a time, and held to the length it was sent with and to the time each
- * part may take (`PART_WITHIN_MS`). One that fails partway, as where its sender is cut off, ended
+ * part may take to arrive, and its end once every part has: a minute, as any other request's whole body
+ * may (`MAX_BODY_MS`). A part comes in that on a line that sends 0.7 Mbit/s. It is each part's own, so a
+ * video of 50 MB has ten of them, and the same line sends that too. Only waiting for the body counts,
+ * never R2 storing what came. One that fails partway, as where its sender is cut off, ended
  * before its length: what the client sent, and no fault of the core's or R2's.
  */
 interface Sent {
@@ -220,7 +216,7 @@ export class Files extends Context.Service<
 		 * than it declared, so the size limit holds whatever the client claims. It's read a part at a
 		 * time (`PART_BYTES`), each held until R2 has it, so R2 failing one is tried again, and then a
 		 * defect: nothing the client sent caused it. A part that takes too long to arrive
-		 * (`PART_WITHIN_MS`) ends the upload there: what is left of the body is let go, and nothing is kept.
+		 * (`MAX_BODY_MS`) ends the upload there: what is left of the body is let go, and nothing is kept.
 		 */
 		readonly put: (
 			key: string,
@@ -297,7 +293,7 @@ export class Files extends Context.Service<
 	}
 >()("loopback/Files") {
 	/** The files `bucket` holds, each part of an upload arriving within `withinMs`. */
-	static readonly layer = (bucket: R2Bucket, withinMs: number = PART_WITHIN_MS) =>
+	static readonly layer = (bucket: R2Bucket, withinMs: number = MAX_BODY_MS) =>
 		Layer.succeed(
 			Files,
 			Files.of({

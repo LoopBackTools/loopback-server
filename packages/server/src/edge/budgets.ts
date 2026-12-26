@@ -1,3 +1,5 @@
+import { MAX_BODY_MS } from "../rpc/types.ts";
+
 /** Which Workers plan a deployment runs on: Free holds each request to 10 ms of CPU. */
 export type WorkersPlan = "free" | "paid";
 
@@ -54,11 +56,8 @@ export const MAX_KEEP_ALIVE_MS = 50_000;
  */
 export const MAX_HOLD_MS = 50_000;
 
-/**
- * The longest a request's body may take to arrive, which is as long as a client waits for an answer's
- * first byte. Published for a deployment that chooses its own, which `budgetsFor` holds to it.
- */
-export const MAX_BODY_MS = 60_000;
+// Published for a deployment that chooses its own `bodyMs`, which `budgetsFor` holds to it.
+export { MAX_BODY_MS };
 
 /**
  * Each Workers plan's budgets, which `budgetsFor` starts from. Published for a deployment that
