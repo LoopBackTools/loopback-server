@@ -18,8 +18,6 @@ import {
 	TicketInvalid,
 	TooManyGroups,
 	WorkspaceGroupsFull,
-	HookUndecidable,
-	SignInStale,
 	UploadExpired,
 	UploadNotFound,
 	UploadRejected,
@@ -151,8 +149,6 @@ export const SpaceFailure = Schema.Union([
 	SpacePaused,
 	TooManyGroups,
 	WorkspaceGroupsFull,
-	HookUndecidable,
-	SignInStale,
 ]);
 
 export type SpaceFailure = typeof SpaceFailure.Type;

@@ -170,10 +170,12 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			project: row.project,
 			client: row.client,
 			raisedBy: named.raisedBy,
+			// One kept before whoever an ask is shared with could only see it may say `canDecide`: it says
+			// so to no one any more.
 			// SAFETY: the column holds an audience this code wrote, decoded by the contract's own schema
 			// of it, which reads the groups as a fresh array.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
-			audience: named.audience as Audience,
+			audience: { ...named.audience, canDecide: false } as Audience,
 			// None on an ask shared with no one by name, or before shares were stamped.
 			audienceEpochs: row.audienceEpochs === null ? {} : yield* parsed(Epochs, row.audienceEpochs),
 			createdAt: row.createdAt,

@@ -166,7 +166,7 @@ profile for with 422 `plugin.client_unsupported`, changing nothing.
 
 `setAudience(ask, { workspace, groups, people, canDecide })` shares one of the person's own asks,
 named as every call names one: with the whole workspace, some of its groups, some of its people, or
-no one, and whether those it reaches may give a final answer as well as ask back. `people` is
+no one. They may only see it: `canDecide` is kept false, whatever is sent. `people` is
 optional: the ids of at most a hundred people (`LIMITS.audiencePeople`), each 1 to 256 characters,
 left out when it names no one, and never the person themselves, whom the server leaves out. It
 replaces the audience the ask had, keeping each group and each person once. The people it reaches
@@ -175,9 +175,7 @@ find it in their inbox; those it no longer reaches lose it. Another person's ask
 doesn't list, or whose removal from it has begun, with 422 `audience.unknown_person`, more than a
 hundred people, or an id that is empty or longer than 256 characters, with 400 `request.invalid`, as
 the contract allows none of them (a core called directly answers too many people with 422
-`audience.too_many_people`), and `canDecide` on an ask a hook opened, a permission prompt or a
-plan's review, with 422 `audience.hook_undecidable`: those may be shared only to be seen, never
-asked back on or decided by anyone but the person. Every ask the client reads carries
+`audience.too_many_people`). Every ask the client reads carries
 `ask.permissions`, what the person reading it may do with it, as the server decides it: `see`,
 `askBack`, `decide` (a final answer), `dismiss` and `share`. Offer each move by it; an ask whose
 kind this page can't read carries it when the server said, and offers nothing it doesn't.

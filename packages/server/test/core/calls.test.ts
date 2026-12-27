@@ -538,7 +538,7 @@ const CASES: Cases = {
 						owner: "ben",
 						workspace: false,
 						groups: [],
-						canDecide: true,
+						canDecide: false,
 						people: ["ada"],
 					}),
 				);

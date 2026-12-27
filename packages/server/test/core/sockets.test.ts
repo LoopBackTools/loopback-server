@@ -824,7 +824,7 @@ describe("a shared ask's inboxes", () => {
 		}
 	});
 
-	it("gives each socket's frame what its own reader may do, whoever's call changed the ask", async () => {
+	it("gives each socket's frame what its own reader may do, as a change of the owner's reaches both", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
@@ -834,7 +834,7 @@ describe("a shared ask's inboxes", () => {
 		const own = await follow(ada, "own");
 		const bos = await follow(bo, "workspace");
 		const [[adasFirst], [hisFirst]] = await Promise.all([own.until(1), bos.until(1)]);
-		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+		const sharee = { askBack: false, decide: false, dismiss: false, share: false, see: true };
 		const owner = { askBack: true, decide: true, dismiss: true, share: true, see: true };
 
 		const permissionsIn = (frame: ServerEvent | undefined) =>
@@ -844,10 +844,10 @@ describe("a shared ask's inboxes", () => {
 
 		expect(permissionsIn(adasFirst)).toEqual([owner]);
 		expect(permissionsIn(hisFirst)).toEqual([sharee]);
-		// Bo asks back, a call his read of her store makes as him; her own socket hears it as hers.
+		// Ada asks back, a call her own read of her store makes; Bo's socket hears it as his.
 		expect(
 			(
-				await core().Asks_reply(bo, {
+				await core().Asks_reply(ada, {
 					id: askId,
 					owner: "ada",
 					reply: { outcome: "follow_up", question: "Which red?" },
@@ -1592,7 +1592,7 @@ describe("a pause", () => {
 			owner: "ada",
 			workspace: true,
 			groups: [],
-			canDecide: true,
+			canDecide: false,
 		});
 
 		expect(shared.status).toBe(200);
@@ -1640,7 +1640,7 @@ describe("a pause", () => {
 			owner: "ada",
 			workspace: true,
 			groups: [],
-			canDecide: true,
+			canDecide: false,
 		});
 
 		expect(shared.status).toBe(200);

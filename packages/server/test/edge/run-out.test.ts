@@ -578,7 +578,7 @@ describe("a request whose body comes after its head", () => {
 				owner: "bob",
 				workspace: true,
 				groups: [],
-				canDecide: true,
+				canDecide: false,
 			}),
 		);
 
@@ -586,6 +586,13 @@ describe("a request whose body comes after its head", () => {
 
 		const sends = [
 			bodyLater(edge, `${BASE}/asks/${askId}/reply?owner=bob`, json(YES), token("ada", "person")),
+			// A mark of her own on it is what someone it's shared with may write.
+			bodyLater(
+				edge,
+				`${BASE}/asks/${askId}/snooze?owner=bob`,
+				json({ until: new Date(Date.now() + 60 * 60_000).toISOString() }),
+				token("ada", "person"),
+			),
 			bodyLater(
 				edge,
 				`${ORIGIN}/mcp`,
@@ -903,7 +910,7 @@ describe("a socket open as the credential it was opened with runs out", () => {
 						owner: "bob",
 						workspace: true,
 						groups: [],
-						canDecide: true,
+						canDecide: false,
 					}),
 				);
 
@@ -1017,7 +1024,7 @@ describe("a socket open as the credential it was opened with runs out", () => {
 					owner: "bob",
 					workspace: true,
 					groups: [],
-					canDecide: true,
+					canDecide: false,
 				}),
 			);
 

@@ -322,7 +322,7 @@ describe("the API", () => {
 		expect({ people: await registry(), stores: await stores() }).toEqual(before);
 	});
 
-	it("lets someone an ask is shared with give a final answer only when its asker lets them decide", async () => {
+	it("refuses a final answer from someone an ask is shared with, whatever an older page sent of deciding", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 
 		const asked = async (text: string, canDecide: boolean) => {
@@ -355,7 +355,7 @@ describe("the API", () => {
 		};
 
 		const decides = await asked("Yours to decide?", true);
-		const asksBack = await asked("Only to ask back on?", false);
+		const sees = await asked("Only to see?", false);
 		await drain(personStub("default", "ada"), "relay");
 
 		const answer: Reply = {
@@ -364,15 +364,20 @@ describe("the API", () => {
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
 
-		const answered = await api(`/asks/${decides}/reply?owner=ada`, json(answer));
-		expect(answered.status).toBe(200);
-		expect(await answered.json()).toMatchObject({ id: decides, owner: "ada", status: "closed" });
-		const refused = await api(`/asks/${asksBack}/reply?owner=ada`, json(answer));
-		expect(refused.status).toBe(403);
-		expect(await refused.json()).toMatchObject({ code: "ask.denied" });
+		const refused = [
+			await api(`/asks/${decides}/reply?owner=ada`, json(answer)),
+			await api(`/asks/${sees}/reply?owner=ada`, json(answer)),
+		];
+
+		expect(refused.map(({ status }) => status)).toEqual([403, 403]);
+
+		for (const response of refused) {
+			// oxlint-disable-next-line no-await-in-loop -- each body is read in turn, as a failure should name the first of them
+			expect(await response.json()).toMatchObject({ code: "ask.denied" });
+		}
 
 		// Unshared again, so no other test in this workspace lists them.
-		for (const id of [decides, asksBack]) {
+		for (const id of [decides, sees]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const set = await core().Asks_setAudience(ada, {
 				id,

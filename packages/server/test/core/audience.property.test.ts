@@ -221,8 +221,8 @@ const built = (world: World) =>
 				throw new Error(JSON.stringify(set.body));
 			}
 
-			// The store keeps the audience the world says, as the check reads it.
-			expect(set.body.audience).toEqual(ask.audience);
+			// The store keeps the audience the world says, as the check reads it, and lets no one decide.
+			expect(set.body.audience).toEqual({ ...ask.audience, canDecide: false });
 		}
 
 		for (const person of PEOPLE) {

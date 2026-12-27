@@ -1072,16 +1072,18 @@ model Audience {
 	 */
 	@maxItems(100) people?: PersonId[];
 
-	/** Whether the people it is shared with may give a final answer, not only ask back. */
+	/**
+	 * Always false, as those an ask is shared with may only see it. One sent true is taken, and kept
+	 * false.
+	 */
 	canDecide: boolean;
 }
 
 /**
  * What the person reading an ask may do with it, as the server holds every move to it: its owner
- * anything; someone it is shared with see it and ask back, and give a final answer only when its
- * audience says `canDecide`, never dismiss or share it. An ask a hook opened, a permission prompt
- * or a plan's review, they may only see. No one, its owner included, may ask back on an update no
- * agent follows, as one telling of a call auto mode blocked. A front end offers each move by it.
+ * anything; someone it is shared with may only see it. No one, its owner included, may ask back on an
+ * update no agent follows, as one telling of a call auto mode blocked. A front end offers each move
+ * by it.
  */
 model Permissions {
 	see: boolean;
@@ -1728,9 +1730,8 @@ model AnsweredChange {
  * Who the ask is shared with changed: the asker set it, or the core took someone it was shared with
  * by name out of it because they left the workspace, an `unshared` of their `u:<id>` alone, made as
  * its owner. `shared` names the principals it now reaches that it didn't, and `unshared` those it no
- * longer reaches. One change of the audience can be both, `shared` first. A change to `canDecide`
- * alone moves no principal, and is `shared` with none. `audience` is the truth from then on, and
- * `principals` only what moved.
+ * longer reaches. One change of the audience can be both, `shared` first. `audience` is the truth
+ * from then on, and `principals` only what moved.
  */
 model AudienceChange {
 	type: "shared" | "unshared";
@@ -1742,7 +1743,7 @@ model AudienceChange {
 
 	/**
 	 * The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a
-	 * group, `u:<id>` for a person. None when only `canDecide` changed.
+	 * group, `u:<id>` for a person.
 	 */
 	principals: string[];
 
@@ -2131,15 +2132,12 @@ interface Asks {
 	 * block, a field the ask has (a review's title or summary, an update's title or body, a
 	 * question's context), or a message of the agent's; and each reply is on a note the ask has,
 	 * once, with words or resolved. Edited diagrams go with a review's verdict or a
-	 * question back on it, each naming a diagram block of the version the reply names, and only from
-	 * someone who may decide. An action and a permission prompt take no notes. Refused with
+	 * question back on it, each naming a diagram block of the version the reply names. An action and a permission prompt take no notes. Refused with
 	 * 422 `reply.too_large` when the reply, its words, notes, answers and diagrams together,
 	 * passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for an
 	 * agent's credential: only the person answers, so an agent can't answer its own ask. Refused
-	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them
-	 * give that reply: someone it is shared with may ask back, give a final answer only when
-	 * `canDecide` lets them, and never dismiss it; on an ask a hook opened, a permission prompt or
-	 * a plan's review, they may do none of these. Name the ask's `owner` as `read` does.
+	 * with 403 `ask.denied`, whatever the reply, when the caller isn't the asker: someone it is
+	 * shared with may only see it. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
@@ -2196,8 +2194,8 @@ interface Asks {
 
 	/**
 	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace,
-	 * some of its groups or some of its people, and whether those people may give a final answer as
-	 * well as ask back. Name the ask's `owner`, as `read` does: only the caller's own can be shared.
+	 * some of its groups or some of its people. They may only see it: a `canDecide` sent true is kept
+	 * false. Name the ask's `owner`, as `read` does: only the caller's own can be shared.
 	 * It replaces the audience the ask had, keeping each group and each person once, in order, and
 	 * leaving the owner out of the people. The people it reaches find it in their inbox, read from
 	 * the caller's, and those it no longer reaches lose it. Refused with 404 for an ask that isn't
@@ -2207,15 +2205,9 @@ interface Asks {
 	 * 422 `audience.too_many_groups` or `audience.too_many_people`); with 422
 	 * `audience.unknown_group` for a group the workspace doesn't have, or 422
 	 * `audience.unknown_person` for a person the deployment doesn't list in it, or whose removal
-	 * from it has begun, which the message names; with 422 `audience.hook_undecidable` for
-	 * `canDecide` on an ask a hook opened, a permission prompt or a plan's review, which only the
-	 * person decides, though it may be shared for others to see; with 403 `reply.not_a_person` for
-	 * an agent's credential: only the person shares, so an agent can't change who sees its ask; and,
-	 * where the deployment asks for a recent sign-in for what moves authority, with 403
-	 * `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the audience would
-	 * change who may give a final answer: the groups or people it lets decide, or whether it lets
-	 * them. One that changes only who sees it is not refused for it, nor is one that leaves it as it
-	 * was. Nothing changes.
+	 * from it has begun, which the message names; and with 403 `reply.not_a_person` for
+	 * an agent's credential: only the person shares, so an agent can't change who sees its ask.
+	 * Nothing changes.
 	 */
 	@route("/{id}/audience")
 	@put

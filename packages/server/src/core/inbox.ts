@@ -173,9 +173,8 @@ const freshly =
  * answer they weren't let give; or a dismissal or a share, which are the asker's alone.
  */
 const DENIED: Readonly<Record<AskDenied["action"], string>> = {
-	askBack:
-		"Only the asker can ask back on a permission prompt or a plan: it's shared with you to see.",
-	decide: "Only the asker, or someone they let decide, can answer this thread.",
+	askBack: "Only the asker can ask back on this thread: it's shared with you to see.",
+	decide: "Only the asker can answer this thread: it's shared with you to see.",
 	dismiss: "Only the asker can dismiss this thread.",
 	share: "Only the asker can share this thread.",
 };
@@ -654,13 +653,10 @@ export const readFile = Effect.fn("Inbox.readFile")(
  * as the asks shared with them are being taken out of their audiences; and how many times each
  * other has left the workspace is what the owner's store stamps their share with, so it never
  * reaches anyone joining by their id after a removal that begins once it is read. Whether anyone
- * else is a member is the edge's to check, as only the deployment's list of people knows. An ask a
- * hook opened, a permission prompt or a plan's review, is shared only for others to see:
- * `canDecide` on one is refused with 422 `audience.hook_undecidable`. Who may give an ask a final
- * answer is authority over it: an audience that would change it is refused with 403
- * `auth.reauthenticate` to a caller whose sign-in isn't recent enough (`signedInRecently`), which
- * the owner's store judges, as only it knows the audience the ask has. That the caller is the
- * person, and not one of their agents, is the edge's to check.
+ * else is a member is the edge's to check, as only the deployment's list of people knows. Whoever
+ * it reaches may only see the ask (`permissionsOf`), so `canDecide` is kept false, whatever an older
+ * page sends, and sharing needs no recent sign-in. That the caller is the person, and not one of
+ * their agents, is the edge's to check.
  */
 export const setAudience = Effect.fn("Inbox.setAudience")(
 	function* (caller: Caller, id: string, owner: string, audience: Audience) {
@@ -708,21 +704,13 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 			);
 		}
 
-		const recent = yield* signedInRecently(caller);
+		// Sharing gives no one a say (`permissionsOf`), so it asks for no recent sign-in.
+		const seen = { ...audience, canDecide: false };
 
-		return answer(200, yield* own.setAudience(id, audience, caller.actor, recent, epochs));
+		return answer(200, yield* own.setAudience(id, seen, caller.actor, true, epochs));
 	},
 	Effect.catchTags({
 		AskNotFound: noThread,
-		SignInStale: () => Effect.succeed(reauthenticate("change who may decide this thread")),
-		HookUndecidable: () =>
-			Effect.succeed(
-				refusal(
-					422,
-					"audience.hook_undecidable",
-					"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
-				),
-			),
 		SpaceErasing: unauthorized,
 		SpacePaused: paused,
 	}),

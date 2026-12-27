@@ -409,7 +409,7 @@ describe("what reaches the store", () => {
 });
 
 describe("what a person may do with an ask shared with them", () => {
-	it("is what the asker let their group do, over the API and the workspace socket alike", async () => {
+	it("is only to see it for the group it is shared with, over the API and the workspace socket alike", async () => {
 		const created = await core().Groups_create(OWNER, { name: `Reviewers ${crypto.randomUUID()}` });
 
 		if (created.status !== 201) {
@@ -428,7 +428,7 @@ describe("what a person may do with an ask shared with them", () => {
 
 		expect(shared.status).toBe(200);
 		await drain(personStub("default", "owner"), "relay");
-		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+		const sharee = { askBack: false, decide: false, dismiss: false, share: false, see: true };
 
 		// Ada, in the group, reads it over the API with her inbox's token.
 		const read = await api(`/asks/${askId}?owner=owner`, { token: TOKENS.ada.inbox });

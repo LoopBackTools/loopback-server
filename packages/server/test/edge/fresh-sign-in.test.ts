@@ -7,8 +7,8 @@ import { api, callTool, core, json, jwtDeployment, rpc, textOf } from "./helpers
 /**
  * A deployment whose JWT gate holds sign-ins to a most age (`maxAuthAgeSeconds`) refuses every
  * operation that deletes, or changes who holds authority, to a token whose sign-in (`auth_time`) is
- * older than that, or unsaid, with 403 `auth.reauthenticate`, changing nothing: removing a group,
- * setting who is in one, and changing who may decide an ask. Everything else is served as before,
+ * older than that, or unsaid, with 403 `auth.reauthenticate`, changing nothing: removing a group
+ * and setting who is in one. Everything else is served as before,
  * and a gate given no most age refuses none of them. Every call goes through the edge's own fetch,
  * gated by the login's JWTs, to the core across its binding.
  */
@@ -24,13 +24,10 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 /** Who holds every token here: an owner of the workspace, whom only their sign-in's age may stop. */
 const PERSON = "person-1";
 
-/** An audience of no one: an ask only its owner sees. */
-const UNSHARED: Audience = { workspace: false, groups: [], canDecide: false };
-
-/** Shared with everyone in the workspace, who may give a final answer. */
+/** Shared with everyone in the workspace, who may give a final answer, as an older page asks. */
 const WORKSPACE_DECIDES: Audience = { workspace: true, groups: [], canDecide: true };
 
-/** Shared with everyone in the workspace, to see and ask back only. */
+/** Shared with everyone in the workspace, to see. */
 const WORKSPACE_SEES: Audience = { workspace: true, groups: [], canDecide: false };
 
 /**
@@ -114,22 +111,6 @@ interface Destructive {
 	readonly unchanged: (workspace: Workspace, id: string) => Promise<void>;
 }
 
-/** An ask shared as `audience` by a sign-in just now. */
-const askSharedAs = (audience: Audience) => async (workspace: Workspace) => {
-	const askId = await askIn(workspace);
-
-	if (audience !== UNSHARED) {
-		expect((await share(workspace, await workspace.now(), askId, audience)).status).toBe(200);
-	}
-
-	return askId;
-};
-
-/** A check that an ask is still shared as `audience`. */
-const stillShared = (audience: Audience) => async (workspace: Workspace, askId: string) => {
-	expect(await audienceOf(workspace, askId)).toEqual(audience);
-};
-
 const DESTRUCTIVE: ReadonlyArray<readonly [string, Destructive]> = [
 	[
 		"remove a group",
@@ -150,31 +131,6 @@ const DESTRUCTIVE: ReadonlyArray<readonly [string, Destructive]> = [
 			unchanged: async (workspace, id) => {
 				expect(await groupsIn(workspace)).toEqual([{ id, name: "Reviewers", members: [] }]);
 			},
-		},
-	],
-	[
-		"let the workspace decide an ask",
-		{
-			prepare: askSharedAs(UNSHARED),
-			call: (workspace, token, askId) => share(workspace, token, askId, WORKSPACE_DECIDES),
-			unchanged: stillShared(UNSHARED),
-		},
-	],
-	[
-		"take deciding an ask from the workspace, which still sees it",
-		{
-			prepare: askSharedAs(WORKSPACE_DECIDES),
-			call: (workspace, token, askId) => share(workspace, token, askId, WORKSPACE_SEES),
-			unchanged: stillShared(WORKSPACE_DECIDES),
-		},
-	],
-	[
-		"unshare an ask from the workspace that decides it",
-		{
-			prepare: askSharedAs(WORKSPACE_DECIDES),
-			call: (workspace, token, askId) =>
-				share(workspace, token, askId, { workspace: false, groups: [], canDecide: true }),
-			unchanged: stillShared(WORKSPACE_DECIDES),
 		},
 	],
 ];
@@ -204,7 +160,7 @@ describe("a deployment that asks for a sign-in within a day", () => {
 		});
 	});
 
-	it("lets a sign-in within the day remove a group, fill one and let the workspace decide an ask", async () => {
+	it("lets a sign-in within the day remove a group, fill one and share an ask", async () => {
 		const workspace = await setUp({ maxAuthAgeSeconds: DAY });
 		const { edge } = workspace;
 		const recent = await workspace.as({ auth_time: nowSeconds() - 23 * HOUR });
@@ -228,7 +184,7 @@ describe("a deployment that asks for a sign-in within a day", () => {
 		expect(await groupsIn(workspace)).toEqual([
 			{ id: kept.id, name: "Kept", members: ["person-2"] },
 		]);
-		expect(await audienceOf(workspace, askId)).toEqual(WORKSPACE_DECIDES);
+		expect(await audienceOf(workspace, askId)).toEqual(WORKSPACE_SEES);
 	});
 
 	it("refuses at the gate a token that says its person signed in after it was issued", async () => {
@@ -269,10 +225,9 @@ describe("a deployment that asks for a sign-in within a day", () => {
 				})
 			).status,
 			read: (await api(`/asks/${askId}?owner=${PERSON}`, { edge, token: stale })).status,
-			// Shared to see and ask back only: reading is no authority.
+			// Sharing gives no one a say, whatever an older page sends: reading is no authority.
+			sharedToDecide: (await share(workspace, stale, askId, WORKSPACE_DECIDES)).status,
 			sharedToSee: (await share(workspace, stale, askId, WORKSPACE_SEES)).status,
-			// The same audience again moves no one's right to decide.
-			sharedAgain: (await share(workspace, stale, askId, WORKSPACE_SEES)).status,
 			answered: (
 				await api(`/asks/${askId}/reply?owner=${PERSON}`, {
 					edge,
@@ -293,8 +248,8 @@ describe("a deployment that asks for a sign-in within a day", () => {
 			made: 201,
 			renamed: 200,
 			read: 200,
+			sharedToDecide: 200,
 			sharedToSee: 200,
-			sharedAgain: 200,
 			answered: 200,
 		});
 		expect(await audienceOf(workspace, askId)).toEqual(WORKSPACE_SEES);
@@ -391,7 +346,7 @@ describe("an agent whose sign-in is 25 hours old, where a sign-in within a day i
 });
 
 describe("a deployment that asks for no recent sign-in", () => {
-	it("removes a group, fills one and lets the workspace decide an ask with a token that says nothing of its sign-in, as before", async () => {
+	it("removes a group, fills one and shares an ask with a token that says nothing of its sign-in, as before", async () => {
 		const workspace = await setUp({});
 		const { edge } = workspace;
 		const undated = await workspace.as({});

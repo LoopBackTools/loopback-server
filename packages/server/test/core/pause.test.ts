@@ -416,7 +416,7 @@ describe("a paused person's asks", () => {
 					owner: caller.actor.id,
 					workspace: true,
 					groups: [],
-					canDecide: true,
+					canDecide: false,
 				}),
 			);
 			// oxlint-disable-next-line no-await-in-loop -- one relay after another
@@ -424,8 +424,11 @@ describe("a paused person's asks", () => {
 		}
 
 		await space.pause(start + 5 * DAY, 1, "priya");
-		// Priya, paused, answers the owner's ask, whose asks aren't.
-		ok(await core().Asks_reply(priya, { id: askId, owner: "owner", reply: red }));
+		// Priya, paused, still makes their own marks on the owner's ask, whose asks aren't, and the owner answers it.
+		const shared = { id: askId, owner: "owner" };
+		ok(await core().Asks_snooze(priya, { ...shared, until: iso(start + 6 * DAY) }));
+		ok(await core().Asks_wake(priya, shared));
+		ok(await core().Asks_reply(owner, { ...shared, reply: red }));
 		// And no one moves on Priya's: told that it's paused, and nothing of why.
 		const on = { id: theirs.askId, owner: "priya" };
 

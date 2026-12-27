@@ -907,8 +907,7 @@ const personOf = (principal: string): string | undefined =>
  * took out someone who is leaving. In its room, the sockets of whoever it may have taken something
  * from are closed with 4001, and each is admitted anew with what they may now do, or refused: those
  * named it no longer names, when that is all it lost; or everyone but the owner, when it lost a
- * group or the workspace, whose members the owner's store doesn't know, or changed who may decide
- * it, which changes what everyone in it may do. An audience that only reaches more, as it did,
+ * group or the workspace, whose members the owner's store doesn't know. An audience that only reaches more, as it did,
  * takes nothing from anyone, and closes nothing: those it now reaches join with a pass of their
  * own.
  */
@@ -927,9 +926,8 @@ export const roomReshared = Effect.fnUntraced(function* (
 	const owner = yield* askOwner;
 	const reaches = new Set(principalsOf({ owner, audience: after }));
 	const lost = principalsOf({ owner, audience: before }).filter((each) => !reaches.has(each));
-	const decides = before.canDecide !== after.canDecide;
 
-	if (lost.length === 0 && !decides) {
+	if (lost.length === 0) {
 		return;
 	}
 
@@ -939,7 +937,7 @@ export const roomReshared = Effect.fnUntraced(function* (
 		return person === undefined ? [] : [person];
 	});
 
-	if (decides || named.length < lost.length) {
+	if (named.length < lost.length) {
 		yield* dropping(
 			askId,
 			"A thread's room couldn't close the sockets of those its access changed for",

@@ -520,11 +520,9 @@ than once.
 | update   | read it                                                     | closed, whoever's move it was               |
 
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
-can't, read, and dismissing. Asking something back is not. Under the audience design (below), only
-someone the asker let decide may give a final answer on a shared ask, and anyone it's shared with may
-ask back. An ask a hook opened, a permission prompt or a plan's review, is shared only to be seen:
-no one but the person asks back on it or decides it, so only their words reach what their Claude
-Code runs. A question back on one from anyone else is refused with 403 `ask.denied`, and the call
+can't, read, and dismissing. Asking something back is not. An ask is shared only to be seen:
+no one but the person asks back on it or decides it, so only their words reach their agent. Any reply
+from anyone else is refused with 403 `ask.denied`, and the call
 waiting on it goes on waiting for the person.
 
 The agent's moves:
@@ -665,8 +663,7 @@ An edit to a diagram is a changed line of its source, positions left out. It mak
 changes, or a question back, say something ("Say what to change: a comment, a note, a reply on a
 note, or an edit to a diagram."). Boxes only moved are not one, so a request for changes with only
 them and nothing else is refused, while an approval with only them is taken and carries them. A
-question back with diagrams needs someone who may decide, as a verdict does: from a sharee who may
-only ask back it is refused with 403 `ask.denied`. A reply with diagrams is measured as any reply
+reply with diagrams is measured as any reply
 is, and refused with 422 `reply.too_large` past 256 KiB as JSON.
 
 **Notes on a diagram** name a node by its id, or lines of its source, counted in the source the

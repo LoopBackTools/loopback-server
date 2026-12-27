@@ -422,6 +422,18 @@ describe("marks on an ask the space doesn't hold", () => {
 	});
 });
 
+/** Cy asks back on the ask they share, a change everyone it's shared with hears. */
+const sharerAsksBack = async (space: string, askId: string) => {
+	const asked = await core().Asks_reply(callerFor(SHARER, space), {
+		id: askId,
+		owner: SHARER,
+		reply: { outcome: "follow_up", question: "Why?" },
+	});
+
+	expect(asked.status).toBe(200);
+	await drain(personStub(space, SHARER), "relay");
+};
+
 const minutes = (count: number) => new Date(Date.now() + count * 60 * 1000).toISOString();
 
 describe("an inbox's socket", () => {
@@ -454,11 +466,7 @@ describe("an inbox's socket", () => {
 		await core().Asks_snooze(ada, { id: askId, owner: SHARER, until });
 		expect(askIn((await adas.until(2))[1])).toMatchObject({ id: askId, snoozedUntil: until });
 		// Ben's next frame is the reply's change, which every inbox hears: never Ada's snooze.
-		await core().Asks_reply(ben, {
-			id: askId,
-			owner: SHARER,
-			reply: { outcome: "follow_up", question: "Why?" },
-		});
+		await sharerAsksBack(space, askId);
 		const [, benHeard] = await bens.until(2);
 		expect(askIn(benHeard)).not.toHaveProperty("snoozedUntil");
 		expect(askIn(benHeard).thread).toHaveLength(1);
@@ -474,11 +482,7 @@ describe("an inbox's socket", () => {
 		const [adas, bens] = [await inbox(ada), await inbox(ben)];
 		await adas.until(1);
 		await bens.until(1);
-		await core().Asks_reply(ben, {
-			id: askId,
-			owner: SHARER,
-			reply: { outcome: "follow_up", question: "Why?" },
-		});
+		await sharerAsksBack(space, askId);
 		const [, adaHeard] = await adas.until(2);
 		const [, benHeard] = await bens.until(2);
 		expect(askIn(adaHeard)).toMatchObject({ id: askId, snoozedUntil: until });

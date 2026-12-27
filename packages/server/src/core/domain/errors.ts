@@ -83,10 +83,9 @@ export class ReplyTooLarge extends Schema.TaggedError<ReplyTooLarge>()("ReplyToo
 }) {}
 
 /**
- * Someone the ask is shared with tried what its audience doesn't let them: a final answer when the
- * asker didn't let them decide, a question back on an ask a hook opened, which is shared only to be
- * seen, or a dismissal or a share, which are the asker's alone. `action` is the permission it needed
- * (`Permissions`). Nothing was written.
+ * Someone the ask is shared with tried a move on it, which is its asker's alone: it is shared only to
+ * be seen (`permissionsOf`). `action` is the permission it needed (`Permissions`). Nothing was
+ * written.
  */
 export class AskDenied extends Schema.TaggedError<AskDenied>()("AskDenied", {
 	askId: Schema.String,
@@ -110,25 +109,6 @@ export class WorkspaceGroupsFull extends Schema.TaggedError<WorkspaceGroupsFull>
 	"WorkspaceGroupsFull",
 	{},
 ) {}
-
-/**
- * An audience that would let others decide an ask a hook opened, a permission prompt or a plan's
- * review: only the person decides what their own agent runs and how it works next, so it is
- * set nowhere. Sharing one for others to see is allowed, and that is all they may do with it
- * (`permissionsOf`).
- */
-export class HookUndecidable extends Schema.TaggedError<HookUndecidable>()("HookUndecidable", {
-	askId: Schema.String,
-}) {}
-
-/**
- * An audience that would change who may give an ask a final answer, set by a caller whose sign-in
- * is no longer recent enough for a change of who holds authority (`Caller.freshUntil`): nothing was
- * written, and they must sign in again.
- */
-export class SignInStale extends Schema.TaggedError<SignInStale>()("SignInStale", {
-	askId: Schema.String,
-}) {}
 
 /**
  * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened

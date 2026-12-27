@@ -264,17 +264,27 @@ const built = async () => {
 	const g1 = group.body.id;
 	await core().Groups_setMembers(ada, { id: g1, members: ["ada", "bo"] });
 
-	// Bo's ask, shared with the group, which ada marks and replies to.
+	// Bo's ask, shared with the group, which ada marks, and holds a reply of hers.
 	const bos = await asked(bo, "Bo's: ship it?");
 	await share(bo, bos, { workspace: false, groups: [g1], canDecide: false });
 	await drain(personStub(space, "bo"));
 	expect((await core().Asks_snooze(ada, { id: bos, owner: "bo", until: inAnHour() })).status).toBe(
 		200,
 	);
-	expect(
-		(await core().Asks_reply(ada, { id: bos, owner: "bo", reply: followUp("Which branch?") }))
-			.status,
-	).toBe(200);
+	// Written with SQL: she asked back while whoever an ask was shared with still could.
+	await runInDurableObject(personStub(space, "bo"), (_object, state) => {
+		const reply = followUp("Which branch?");
+		const by = { id: "ada", name: "ada" };
+
+		state.storage.sql.exec(
+			`INSERT INTO entries (ask_id, seq, author, body, delivered_at, revision)
+			SELECT ?, COALESCE(MAX(seq), 0) + 1, 'human', ?, NULL, ? FROM entries WHERE ask_id = ?`,
+			bos,
+			JSON.stringify({ author: "human", reply, by, at: new Date().toISOString() }),
+			REVISION,
+			bos,
+		);
+	});
 
 	// Ada's asks: one private, one shared with everyone and the group, and a file in a review.
 	const secret = await asked(ada, "Ada's alone?");
@@ -293,7 +303,7 @@ const built = async () => {
 
 	// A change to her shared ask still pending in her relay and her outbox.
 	holdTheClock(space);
-	await share(ada, sharedAsk, { workspace: true, groups: [g1], canDecide: true });
+	await share(ada, sharedAsk, { workspace: true, groups: [], canDecide: false });
 	expect((await rowsOf(personStub(space, "ada"), "relay")).length).toBe(1);
 	// The outbox's first row is the last change handed over; after it, the change still waiting.
 	expect((await rowsOf(personStub(space, "ada"), "outbox")).slice(1)).toHaveLength(1);

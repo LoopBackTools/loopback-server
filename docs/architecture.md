@@ -444,7 +444,7 @@ and nothing routes to it by a ref of its own.
   is, and not that there is no thread. The socket opens as a feed's does, at
   `CORE_EVENTS_PATH`, and the store that issued the pass spends it. It reads their access again,
   against the thread as it stands, so a pass issued before a change admits only what they may do now:
-  they must see the thread, and may edit only if they may decide it. Making the room ready and handing
+  they must see the thread, and only its owner may edit. Making the room ready and handing
   it the socket wait on the room, and the store takes other calls meanwhile, so the admission notes,
   before it reads their access, how often the room and their access to it have moved (counted in
   memory while an admission to the room is in flight, and dropped once none is), and once the room
@@ -488,7 +488,7 @@ and nothing routes to it by a ref of its own.
   reconnects with a fresh pass, admitted with what they may now do, or refused. Who changed is known
   where the change is made. As the owner changes a thread's audience, or takes out someone who is
   leaving, the owner's store closes the sockets of those it no longer names, or of everyone but the
-  owner when it lost a group or the workspace, or changed who may decide it. As a group changes, or
+  owner when it lost a group or the workspace. As a group changes, or
   a removal begins, the workspace's store has the owner's store of each thread still open shared with
   them by its pointers close their sockets and void their unspent passes (`leaveRooms`). A group
   change names only those it took out, as being put in a group takes nothing from anyone, and owes
@@ -549,9 +549,8 @@ and nothing routes to it by a ref of its own.
 ## An ask's audience
 
 The asker shares an ask by setting its audience (`PUT /asks/{id}/audience?owner=`,
-`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one,
-and whether those it reaches may give a final answer (`canDecide`) as well as ask back. Only the
-person does, with their own credential, and only on their own ask, which they name by its owner,
+`Asks_setAudience`): the whole workspace, some of its groups, some of its people by id, or no one.
+Whoever it reaches may only see it. Only the person shares, with their own credential, and only on their own ask, which they name by its owner,
 themselves, and id: any other owner is no ask, and reaches no store. The edge first checks that
 everyone it names but the caller is one the deployment's `people` port lists (422
 `audience.unknown_person`, "The ports"), as only the deployment knows who is a member. The core
@@ -567,11 +566,10 @@ and the asker's store is the truth: every read of it there, by anyone, is held t
 it serves is stamped with what its reader may do with it (`Ask.permissions`, `toAsk`), which a front
 end offers its moves by. Every ask names who raised it and its audience, `UNSHARED` as it opens; a
 row that names neither can't be read, and is left out and logged as any row that doesn't decode is.
-An ask a hook opened, a permission prompt or a plan's review, may be shared only for others to see:
-`canDecide` on one is refused with 422 `audience.hook_undecidable`, and `permissionsOf` gives anyone
-but its owner neither `askBack` nor `decide` on it, by `Shareable.hook`, which the store's record
-says, as only the person allows what their own Claude Code runs, or approves how it works next, and
-no one else's words reach it. No one, its owner included, may ask back on an update no agent
+`permissionsOf` gives anyone but its owner `see` and nothing else, as only the person answers their
+own agent, and no one else's words reach it. An audience still carries `canDecide`, which older pages
+read and send: it is taken, kept false, and read as false from a row that says otherwise (`recordOf`).
+No one, its owner included, may ask back on an update no agent
 follows, one telling of a call auto mode blocked: `permissionsOf` gives no one `askBack` on it, by
 `Shareable.unheard`, which the store's record says (`unheard`: an update that keeps a tool call in
 `hook_request`), and the store refuses a question back on it with 422 `reply.invalid` before it asks
@@ -850,9 +848,8 @@ every time.
     freshness the core can't read is refused as never recent. It looks nothing up: the core compares
     the instant with its own clock as an operation that deletes, or changes who holds authority,
     runs, and refuses one at or past it, so a sign-in exactly that long ago is stale, with 403
-    `auth.reauthenticate`, changing nothing: removing a group, setting who is in one, and an ask's
-    audience that changes who may decide it, which the owner's store judges from the audience the
-    ask has. Nothing else is refused for it, an agent's tools among them, and nothing travels over
+    `auth.reauthenticate`, changing nothing: removing a group and setting who is in one.
+    Nothing else is refused for it, an agent's tools among them, and nothing travels over
     the inbox's socket but what the stores send it. The core never learns the option or the claim.
     One that is no positive number of seconds refuses the gate as it is made. A token bound to a
     client's key, one whose `cnf` carries a `jkt` (RFC 9449 §6.1), is let in only as
@@ -1072,7 +1069,7 @@ at all is the core's to say, by the caller's role: only the workspace's owners a
 (`mayManageGroups`); a member is refused with 403 `groups.not_allowed`. Where the gate asks for a
 recent sign-in (`maxAuthAgeSeconds`, "The ports"), an owner or admin whose sign-in isn't recent is
 refused removing a group or setting who is in one with 403 `auth.reauthenticate`, after the role is
-checked, and the asker is refused an audience that changes who may decide their ask the same way.
+checked.
 
 ### A caller that has gone
 
@@ -1274,7 +1271,6 @@ change is about an ask's size at most. Each move records, in its own transaction
 | The gone job closes an ask on its agent's move, its agent gone an hour, once no dropped call could rejoin it | `closed`, with its reason and origin: `expiry` with `AGENT_GONE`                  |
 | Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal`                                   |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
-| The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
 | Someone the ask names leaves the workspace (`removeSharee`), or its relay lets them go (`letGo`)             | `unshared` of their `u:<person>` alone, by the owner                              |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
 | Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |

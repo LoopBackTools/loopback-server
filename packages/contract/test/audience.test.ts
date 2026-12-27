@@ -46,7 +46,7 @@ const ada: Me = { id: "ada", groups: ["g1"] };
 const bo: Me = { id: "bo", groups: [] };
 
 describe("who may do what with an ask", () => {
-	it("lets a person it names see it and ask back, and decide when allowed", () => {
+	it("lets a person it names see it, and nothing more, whatever its audience says of deciding", () => {
 		const ask = {
 			owner: "dee",
 			audience: { workspace: false, groups: [], people: ["priya"], canDecide: true },
@@ -55,8 +55,8 @@ describe("who may do what with an ask", () => {
 
 		expect(permissionsOf(ask, { id: "priya", groups: [] })).toEqual({
 			see: true,
-			askBack: true,
-			decide: true,
+			askBack: false,
+			decide: false,
 			dismiss: false,
 			share: false,
 		});
@@ -91,48 +91,31 @@ describe("who may do what with an ask", () => {
 	it("hides an unshared ask from everyone else", () =>
 		expect(permissionsOf({ owner: "ada", audience: UNSHARED, hook: false }, bo).see).toBe(false));
 
-	it("lets the people it's shared with see it and ask back, and decide only when allowed", () => {
-		const shared = {
-			owner: "bo",
-			audience: { workspace: false, groups: ["g1"], canDecide: false },
-			hook: false,
-		};
-
-		expect(permissionsOf(shared, ada)).toEqual({
-			see: true,
-			askBack: true,
-			decide: false,
-			dismiss: false,
-			share: false,
-		});
-		expect(
-			permissionsOf({ ...shared, audience: { ...shared.audience, canDecide: true } }, ada).decide,
-		).toBe(true);
-	});
-
-	it("lets the people a hook's ask is shared with see it, and nothing more, and its asker anything", () => {
-		// A permission prompt or a plan's review: only the person answers what their Claude Code runs.
+	it("lets the people it's shared with see it, and nothing more, and its asker anything, a hook's ask or not", () => {
+		// Only the person answers their own agent, whatever an audience kept before says of deciding.
 		for (const canDecide of [false, true]) {
-			const hooks = {
-				owner: "bo",
-				audience: { workspace: true, groups: ["g1"], canDecide },
-				hook: true,
-			};
+			for (const hook of [false, true]) {
+				const shared = {
+					owner: "bo",
+					audience: { workspace: true, groups: ["g1"], canDecide },
+					hook,
+				};
 
-			expect(permissionsOf(hooks, ada), String(canDecide)).toEqual({
-				see: true,
-				askBack: false,
-				decide: false,
-				dismiss: false,
-				share: false,
-			});
-			expect(permissionsOf(hooks, bo), String(canDecide)).toEqual({
-				see: true,
-				askBack: true,
-				decide: true,
-				dismiss: true,
-				share: true,
-			});
+				expect(permissionsOf(shared, ada), `${canDecide} ${hook}`).toEqual({
+					see: true,
+					askBack: false,
+					decide: false,
+					dismiss: false,
+					share: false,
+				});
+				expect(permissionsOf(shared, bo), `${canDecide} ${hook}`).toEqual({
+					see: true,
+					askBack: true,
+					decide: true,
+					dismiss: true,
+					share: true,
+				});
+			}
 		}
 	});
 
@@ -149,7 +132,7 @@ describe("who may do what with an ask", () => {
 			expect(permissionsOf(told, ada), String(canDecide)).toEqual({
 				see: true,
 				askBack: false,
-				decide: canDecide,
+				decide: false,
 				dismiss: false,
 				share: false,
 			});
@@ -247,8 +230,8 @@ describe("who may do what with an ask", () => {
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
 				got.see === (isOwner || sharee) &&
-				got.askBack === (ask.unheard !== true && (isOwner || (sharee && !ask.hook))) &&
-				got.decide === (isOwner || (sharee && audience.canDecide && !ask.hook)) &&
+				got.askBack === (ask.unheard !== true && isOwner) &&
+				got.decide === isOwner &&
 				got.dismiss === isOwner &&
 				got.share === isOwner
 			);

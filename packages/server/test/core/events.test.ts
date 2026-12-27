@@ -462,7 +462,7 @@ describe("the ask-events port", () => {
 		const shared: Audience = {
 			workspace: false,
 			groups: ["g1"],
-			canDecide: true,
+			canDecide: false,
 			people: ["bo", "cy"],
 		};
 
@@ -476,7 +476,7 @@ describe("the ask-events port", () => {
 				type: "unshared",
 				askId: asked.id,
 				principals: ["u:bo"],
-				audience: { workspace: false, groups: ["g1"], canDecide: true, people: ["cy"] },
+				audience: { workspace: false, groups: ["g1"], canDecide: false, people: ["cy"] },
 				actor: ADA_NAMED,
 			}),
 		]);
@@ -538,26 +538,22 @@ describe("the ask-events port", () => {
 		]);
 	});
 
-	it("records a change to canDecide alone as shared, with no principals and the new audience", async () => {
+	it("records nothing for an audience that differs in canDecide alone, as an older page sends it", async () => {
 		const recorded = await recording();
 		const { store } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
-		const asks: Audience = { workspace: false, groups: ["g1"], canDecide: false };
-		const decides: Audience = { workspace: false, groups: ["g1"], canDecide: true };
-		await run(store.setAudience(asked.id, asks, ADA_IN_PERSON, true));
+		const sees: Audience = { workspace: false, groups: ["g1"], canDecide: false };
+		await run(store.setAudience(asked.id, sees, ADA_IN_PERSON, true));
 		await drain(recorded.stub, "outbox");
 		const before = (await changes(recorded)).length;
-		await run(store.setAudience(asked.id, decides, ADA_IN_PERSON, true));
+
+		const set = await run(
+			store.setAudience(asked.id, { ...sees, canDecide: true }, ADA_IN_PERSON, true),
+		);
+
+		expect(set.audience).toEqual(sees);
 		await drain(recorded.stub, "outbox");
-		expect((await changes(recorded)).slice(before)).toEqual([
-			expect.objectContaining({
-				type: "shared",
-				askId: asked.id,
-				principals: [],
-				audience: decides,
-				actor: ADA_IN_PERSON,
-			}),
-		]);
+		expect((await changes(recorded)).slice(before)).toEqual([]);
 	});
 
 	it("records nothing for an audience set as it was on an ask never shared", async () => {
@@ -586,7 +582,6 @@ describe("the ask-events port", () => {
 		const steps: ReadonlyArray<Audience> = [
 			{ workspace: true, groups: ["g1"], canDecide: false },
 			{ workspace: false, groups: ["g1", "g2"], canDecide: false },
-			{ workspace: false, groups: ["g1", "g2"], canDecide: true },
 			{ workspace: false, groups: ["g2"], canDecide: false },
 			{ workspace: false, groups: [], canDecide: false },
 		];
@@ -611,19 +606,21 @@ describe("the ask-events port", () => {
 		}
 	});
 
-	it("records a sharee's reply as theirs, in the owner's store", async () => {
+	it("records nothing of a reply a sharee is refused, and the owner's as hers", async () => {
 		const recorded = await recording();
 		const { store, stub, space } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
 		await run(
 			store.setAudience(
 				asked.id,
-				{ workspace: false, groups: ["g1"], canDecide: true },
+				{ workspace: false, groups: ["g1"], canDecide: false },
 				ADA_IN_PERSON,
 				true,
 			),
 		);
-		// Bo, in g1, replies in Ada's store, as the workspace's store reaches it for him.
+		await drain(stub, "outbox");
+		const before = (await changes(recorded)).length;
+		// Bo, in g1, tries to reply in Ada's store, as the workspace's store reaches it for him.
 		const bo: Actor = { id: "bo", name: "Bo" };
 
 		const asBo = personClient(() => stub, {
@@ -632,11 +629,13 @@ describe("the ask-events port", () => {
 			store: { space, person: ADA.id },
 		});
 
-		await run(asBo.reply(asked.id, yes(), bo));
+		const refused = await run(Effect.flip(asBo.reply(asked.id, yes(), bo)));
+		expect(refused._tag).toBe("AskDenied");
+		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
 		await drain(stub, "outbox");
-		expect((await changes(recorded)).slice(-2)).toEqual([
-			expect.objectContaining({ type: "replied", person: ADA.id, actor: bo }),
-			expect.objectContaining({ type: "closed", person: ADA.id, actor: bo }),
+		expect((await changes(recorded)).slice(before)).toEqual([
+			expect.objectContaining({ type: "replied", person: ADA.id, actor: ADA_IN_PERSON }),
+			expect.objectContaining({ type: "closed", person: ADA.id, actor: ADA_IN_PERSON }),
 		]);
 	});
 

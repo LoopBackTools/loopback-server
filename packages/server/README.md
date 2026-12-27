@@ -117,8 +117,7 @@ or stamped as issued further ahead of the edge's clock than that. Without `maxLi
 `exp` is taken, and a removal rests on the login's own lifetimes: the host waits out the longest
 token its login issues before `removePerson`, or a departed person's token lets them back in. Given
 `maxAuthAgeSeconds`, it holds what deletes, or changes who holds authority, to a recent sign-in, the
-token's `auth_time`: removing a group, setting who is in one, and an ask's audience that changes who
-may decide it are refused with 403 `auth.reauthenticate` once that long has passed since
+token's `auth_time`: removing a group and setting who is in one are refused with 403 `auth.reauthenticate` once that long has passed since
 `auth_time`, or since the edge's now when `auth_time` is later, or to a token without one, and a
 token whose `auth_time` is later than its `iat`, by the whole second, is refused outright.
 Everything else, every agent tool among it, is served as before. Without `maxAuthAgeSeconds`, a

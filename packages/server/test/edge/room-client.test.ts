@@ -4,6 +4,8 @@ import { make } from "../../../client/src/index.ts";
 import type { RoomConnection } from "../../../client/src/index.ts";
 import { drain, personStub } from "../core/stores.ts";
 import {
+	core,
+	OWNER,
 	api,
 	fetchEdge,
 	json,
@@ -200,7 +202,7 @@ describe("a thread's room, through the client", { timeout: 30_000 }, () => {
 	});
 
 	it("is closed with 4001 when its access changes, and comes back only through a fresh pass: admitted as it may now be, or ended once refused", async () => {
-		const askId = await question("Who may decide?");
+		const askId = await question("Who may see it?");
 		await shareWithAda(askId, false);
 		const ada = clientOf(TOKENS.ada.inbox);
 		const room = ada.client.room(theirs(askId), { revs: () => [] });
@@ -208,13 +210,30 @@ describe("a thread's room, through the client", { timeout: 30_000 }, () => {
 		expect(who(room.peers())).toEqual([{ id: "ada", canEdit: false, sockets: 1 }]);
 		const first = room.client();
 
-		await shareWithAda(askId, true);
+		// Shared with her by a group in the workspace's place: she still sees it, on a pass of her own.
+		const made = await core().Groups_create(OWNER, { name: `Seeing ${crypto.randomUUID()}` });
+
+		if (made.status !== 201) {
+			throw new Error(`Not made: ${JSON.stringify(made.body)}`);
+		}
+
+		const group = made.body.id;
+		expect((await core().Groups_setMembers(OWNER, { id: group, members: ["ada"] })).status).toBe(
+			200,
+		);
+
+		const regrouped = await api(
+			`/asks/${askId}/audience?owner=owner`,
+			json({ workspace: false, groups: [group], canDecide: false }, "PUT"),
+		);
+
+		expect(regrouped.status).toBe(200);
 		await expect.poll(() => ada.sockets[0]?.closedWith, ROOM_POLL).toBe(4001);
 		await expect.poll(() => ada.passes, ROOM_POLL).toHaveLength(2);
 		await expect
 			.poll(() => room.client() !== undefined && room.client() !== first, ROOM_POLL)
 			.toBe(true);
-		expect(who(room.peers())).toEqual([{ id: "ada", canEdit: true, sockets: 1 }]);
+		expect(who(room.peers())).toEqual([{ id: "ada", canEdit: false, sockets: 1 }]);
 
 		// Shared with her no more, the next pass is refused as no thread, and the connection ends.
 		const unshared = await api(

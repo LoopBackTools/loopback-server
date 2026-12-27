@@ -244,7 +244,7 @@ const letsHerIn = async (space: string) => {
 			workspace: false,
 			groups: [],
 			people: ["ada"],
-			canDecide: true,
+			canDecide: false,
 		}),
 	);
 

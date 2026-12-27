@@ -85,8 +85,7 @@ export interface JwtGateOptions {
 	readonly maxLifetimeSeconds?: number;
 	/**
 	 * The most age, in seconds, a person's sign-in may have for an operation that deletes, or changes
-	 * who holds authority: removing a group, setting who is in one, and changing who may decide an
-	 * ask. Their sign-in is the token's `auth_time` (OpenID Connect: when they last signed in, in
+	 * who holds authority: removing a group and setting who is in one. Their sign-in is the token's `auth_time` (OpenID Connect: when they last signed in, in
 	 * seconds since the epoch), which the login stamps on every token it issues from that sign-in, an
 	 * agent's among them. Set, the gate hands the core, with the caller, until when their sign-in is
 	 * recent enough: this long after `auth_time`, or after the edge's now when `auth_time` is later,

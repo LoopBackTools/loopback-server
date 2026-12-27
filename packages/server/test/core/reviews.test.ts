@@ -1275,8 +1275,8 @@ const threadOf = async (ada: Caller, askId: string) => {
 const asBo = (bo: Caller, askId: string, given: Reply) =>
 	core().Asks_reply(bo, { id: askId, owner: "ada", reply: given });
 
-/** A review of board 1 in a workspace of ada's, shared with bo's group, who may decide or not. */
-const shared = async (canDecide: boolean) => {
+/** A review of board 1 in a workspace of ada's, shared with bo's group. */
+const shared = async () => {
 	const space = crypto.randomUUID();
 	const ada = callerFor("ada", space);
 	const bo = callerFor("bo", space);
@@ -1294,7 +1294,7 @@ const shared = async (canDecide: boolean) => {
 		owner: "ada",
 		workspace: false,
 		groups: [group.body.id],
-		canDecide,
+		canDecide: false,
 	});
 
 	if (set.status !== 200) {
@@ -1307,8 +1307,8 @@ const shared = async (canDecide: boolean) => {
 };
 
 describe("a person's edited diagrams on their reply", () => {
-	it("refuses an ask-back-only sharee's question back with diagrams, 403, and takes one without", async () => {
-		const { ada, bo, askId } = await shared(false);
+	it("refuses a sharee's question back, with diagrams and without, 403, and keeps nothing of either", async () => {
+		const { ada, bo, askId } = await shared();
 
 		const withDiagram: Reply = {
 			outcome: "follow_up",
@@ -1319,27 +1319,23 @@ describe("a person's edited diagrams on their reply", () => {
 
 		expect(await asBo(bo, askId, withDiagram)).toMatchObject({
 			status: 403,
-			body: {
-				code: "ask.denied",
-				message: "Only the asker, or someone they let decide, can answer this thread.",
-			},
+			body: { code: "ask.denied" },
 		});
-		expect(await threadOf(ada, askId)).toHaveLength(0);
 		expect(
 			await asBo(bo, askId, { outcome: "follow_up", question: "What about paging?" }),
-		).toMatchObject({ status: 200 });
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
+		expect(await threadOf(ada, askId)).toHaveLength(0);
 	});
 
-	it("takes a decide-sharee's question back with diagrams, and keeps them in the thread", async () => {
-		const { ada, bo, askId } = await shared(true);
+	it("takes the asker's question back with diagrams, and keeps them in the thread", async () => {
+		const { ada, askId } = await shared();
 		const diagrams = [{ block: 1, source: EDITED }];
 
 		expect(
-			await asBo(bo, askId, {
-				outcome: "follow_up",
-				question: "What about paging?",
-				version: 1,
-				diagrams,
+			await core().Asks_reply(ada, {
+				id: askId,
+				owner: "ada",
+				reply: { outcome: "follow_up", question: "What about paging?", version: 1, diagrams },
 			}),
 		).toMatchObject({ status: 200 });
 		expect(await threadOf(ada, askId)).toMatchObject([

@@ -26,9 +26,8 @@ import { personClientFor, personStub } from "./stores.ts";
 
 const ADA: Me = { id: "ada", groups: [] };
 const BO: Me = { id: "bo", groups: [] };
-const CY: Me = { id: "cy", groups: [] };
 
-/** Shared with the whole workspace, to see and ask back; with `canDecide`, to answer too. */
+/** Shared with the whole workspace, to see; with `canDecide`, as one kept while sharees could still answer. */
 const workspace = (canDecide = false): Audience => ({ workspace: true, groups: [], canDecide });
 
 /** Shared with no one. */
@@ -249,25 +248,31 @@ describe("reading an ask", () => {
 });
 
 describe("replying to an ask", () => {
-	it("lets someone it's shared with ask back, and not answer or dismiss", async () => {
+	it("refuses someone it's shared with a question back, an answer and a dismissal, whoever's turn it is", async () => {
 		const store = fresh();
-		const askId = await opens(store.as(ADA), { kind: "question", input: question("Ship it?") });
+		const ada = store.as(ADA);
+		const askId = await opens(ada, { kind: "question", input: question("Ship it?") });
 		await store.share(askId, workspace());
 		const bo = store.as(BO);
-		const asked = await run(bo.reply(askId, askBack("Which branch?"), { id: BO.id }));
+
+		const refusals = async () => [
+			failureOf(await exitOf(bo.reply(askId, askBack("Which branch?"), { id: BO.id }))),
+			failureOf(await exitOf(bo.reply(askId, answered, { id: BO.id }))),
+			failureOf(await exitOf(bo.reply(askId, dismissed, { id: BO.id }))),
+		];
+
+		const denied = ["AskDenied askBack", "AskDenied decide", "AskDenied dismiss"];
+		expect(await refusals()).toEqual(denied);
+		expect((await run(ada.get(askId))).thread).toHaveLength(0);
+		const asked = await run(ada.reply(askId, askBack("Which branch?"), { id: ADA.id }));
 		expect(asked).toMatchObject({ id: askId, status: "awaiting_agent" });
 		// On the agent's turn, refused for what bo may not do, not for whose turn it is.
-		expect(failureOf(await exitOf(bo.reply(askId, answered, { id: BO.id })))).toBe(
-			"AskDenied decide",
-		);
-		expect(failureOf(await exitOf(bo.reply(askId, dismissed, { id: BO.id })))).toBe(
-			"AskDenied dismiss",
-		);
-		// Refused before anything was written: the one turn is bo's ask back.
-		expect((await run(store.as(ADA).get(askId))).thread).toHaveLength(1);
+		expect(await refusals()).toEqual(denied);
+		// Refused before anything was written: the one turn is ada's ask back.
+		expect((await run(ada.get(askId))).thread).toHaveLength(1);
 	});
 
-	it("holds revision 4's final answers to decide: done, can't do and read", async () => {
+	it("holds revision 4's final answers to the asker, however the ask was kept: done, can't do and read", async () => {
 		const store = fresh();
 		const ada = store.as(ADA);
 
@@ -314,34 +319,38 @@ describe("replying to an ask", () => {
 		for (const [askId, given] of replies) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
+				"AskDenied decide",
+			);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(failureOf(await exitOf(ada.reply(askId, given, { id: ADA.id }))), given.outcome).toBe(
 				"succeeded",
 			);
 		}
 	});
 
-	it("lets them answer once the asker allowed it", async () => {
+	it("refuses their answer on an ask kept as one they may decide, and takes the asker's", async () => {
 		const store = fresh();
-		const askId = await opens(store.as(ADA), { kind: "question", input: question("Merge it?") });
+		const ada = store.as(ADA);
+		const askId = await opens(ada, { kind: "question", input: question("Merge it?") });
 		await store.share(askId, workspace(true));
-		expect(await run(store.as(BO).reply(askId, answered, { id: BO.id }))).toMatchObject({
+		expect(failureOf(await exitOf(store.as(BO).reply(askId, answered, { id: BO.id })))).toBe(
+			"AskDenied decide",
+		);
+		expect(await run(ada.reply(askId, answered, { id: ADA.id }))).toMatchObject({
 			id: askId,
 			status: "closed",
 		});
 	});
 
-	it("lets a second person ask back only once the agent has answered the first", async () => {
+	it("lets the asker ask back again, as from another device, only once the agent has answered the first", async () => {
 		const store = fresh();
 		const ada = store.as(ADA);
 		const askId = await opens(ada, { kind: "question", input: question("Which region?") });
-		await store.share(askId, workspace());
-		await run(store.as(BO).reply(askId, askBack("Why not both?"), { id: BO.id }));
-		expect(
-			failureOf(await exitOf(store.as(CY).reply(askId, askBack("And cost?"), { id: CY.id }))),
-		).toBe("NotYourTurn");
+		await run(ada.reply(askId, askBack("Why not both?"), { id: ADA.id }));
+		const again = () => exitOf(store.as(ADA).reply(askId, askBack("And cost?"), { id: ADA.id }));
+		expect(failureOf(await again())).toBe("NotYourTurn");
 		await run(ada.update({ askId, message: "Both doubles the bill." }));
-		expect(
-			failureOf(await exitOf(store.as(CY).reply(askId, askBack("And cost?"), { id: CY.id }))),
-		).toBe("succeeded");
+		expect(failureOf(await again())).toBe("succeeded");
 	});
 });
 

@@ -148,10 +148,8 @@ const closedWithin = <A>(closed: Promise<A>) =>
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };
 
 describe("a workspace's groups", () => {
-	it("refuses each operation that deletes or moves authority to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
-		const space = crypto.randomUUID();
-		const owner = callerFor("owner", space, "owner");
-		const group = await made(owner, "Backend");
+	it("reads an ask shared with no one as one with no people named, so an edge from before people reads it", async () => {
+		const owner = callerFor("owner", crypto.randomUUID(), "owner");
 
 		const asked = await core().askQuestion(
 			owner,
@@ -166,7 +164,20 @@ describe("a workspace's groups", () => {
 		}
 
 		const ask = { id: asked.askId, owner: "owner" };
-		const decides = { workspace: true, groups: [], canDecide: true };
+		const read = await core().Asks_read(owner, ask);
+		expect(read.status === 200 && read.body.audience).toEqual({
+			workspace: false,
+			groups: [],
+			canDecide: false,
+		});
+		// An audience of no one person carries no `people` key, so an edge from before it still reads it.
+		expect(read.status === 200 && read.body.audience).not.toHaveProperty("people");
+	});
+
+	it("refuses each operation that deletes or moves authority to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space, "owner");
+		const group = await made(owner, "Backend");
 
 		// Each operation, called as an edge on other code might call the core, with a caller no type
 		// of this server's describes, and what it is refused with.
@@ -181,11 +192,6 @@ describe("a workspace's groups", () => {
 				call: (caller: Caller) =>
 					core().Groups_setMembers(caller, { id: group.id, members: ["ada"] }),
 				message: "Sign in again to change who is in a group: it needs a recent sign-in.",
-			},
-			{
-				name: "let the workspace decide an ask",
-				call: (caller: Caller) => core().Asks_setAudience(caller, { ...ask, ...decides }),
-				message: "Sign in again to change who may decide this thread: it needs a recent sign-in.",
 			},
 		] as const;
 
@@ -223,16 +229,8 @@ describe("a workspace's groups", () => {
 			}
 		}
 
-		// Nothing changed: the group is there with no one in it, and the ask is shared with no one.
+		// Nothing changed: the group is there with no one in it.
 		expect((await core().Groups_list(owner, {})).body.groups).toEqual([group]);
-		const read = await core().Asks_read(owner, ask);
-		expect(read.status === 200 && read.body.audience).toEqual({
-			workspace: false,
-			groups: [],
-			canDecide: false,
-		});
-		// An audience of no one person carries no `people` key, so an edge from before it still reads it.
-		expect(read.status === 200 && read.body.audience).not.toHaveProperty("people");
 
 		const unbounded: Caller = { ...owner, freshUntil: "unbounded" };
 		const served = [];
@@ -242,7 +240,7 @@ describe("a workspace's groups", () => {
 			served.push((await operation.call(unbounded)).status);
 		}
 
-		expect(served).toEqual([200, 200, 204]);
+		expect(served).toEqual([200, 204]);
 	});
 
 	it("asks each operation that deletes or moves authority the core's one freshness check, at its boundary: a sign-in whose freshness ends at this instant is stale, one that ends a moment on is recent", async () => {
@@ -253,21 +251,6 @@ describe("a workspace's groups", () => {
 		try {
 			const owner = callerFor("owner", space, "owner");
 			const group = await made(owner, "Backend");
-
-			const asked = await core().askQuestion(
-				owner,
-				{ questions: [{ question: "Ship it on Friday?" }], project: "core-test" },
-				undefined,
-				undefined,
-				undefined,
-			);
-
-			if (asked.outcome !== "started") {
-				throw new Error(asked.outcome);
-			}
-
-			const ask = { id: asked.askId, owner: "owner" };
-			const decides = { workspace: true, groups: [], canDecide: true };
 
 			// The core's clock for this workspace is held at `now`, so a sign-in whose freshness ends
 			// exactly then is the boundary: stale, which an operation with a check of its own, at an `<=`,
@@ -281,10 +264,6 @@ describe("a workspace's groups", () => {
 					name: "set who is in a group",
 					call: (caller: Caller) =>
 						core().Groups_setMembers(caller, { id: group.id, members: ["ada"] }),
-				},
-				{
-					name: "let the workspace decide an ask",
-					call: (caller: Caller) => core().Asks_setAudience(caller, { ...ask, ...decides }),
 				},
 			] as const;
 
@@ -300,8 +279,6 @@ describe("a workspace's groups", () => {
 
 			// Nothing changed.
 			expect((await core().Groups_list(owner, {})).body.groups).toEqual([group]);
-			const read = await core().Asks_read(owner, ask);
-			expect(read.status === 200 && read.body.audience.workspace).toBe(false);
 
 			const served = [];
 
@@ -310,7 +287,7 @@ describe("a workspace's groups", () => {
 				served.push((await operation.call({ ...owner, freshUntil: now + 1000 })).status);
 			}
 
-			expect(served).toEqual([200, 200, 204]);
+			expect(served).toEqual([200, 204]);
 		} finally {
 			releaseWorkspace(space);
 		}

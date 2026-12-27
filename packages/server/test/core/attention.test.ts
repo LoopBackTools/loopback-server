@@ -407,7 +407,7 @@ const benShares = async (
 			owner: "ben",
 			workspace: audience.workspace ?? false,
 			groups: audience.groups ?? [],
-			canDecide: true,
+			canDecide: false,
 			people: audience.people ?? [],
 		}),
 	);
@@ -762,7 +762,7 @@ describe("the workspace's store's hints to the attention port", () => {
 				owner: "ben",
 				workspace: false,
 				groups: [],
-				canDecide: true,
+				canDecide: false,
 				people: ["ada"],
 			}),
 		);
@@ -833,7 +833,7 @@ describe("the workspace's store's hints to the attention port", () => {
 				owner: "ada",
 				workspace: false,
 				groups: [design],
-				canDecide: true,
+				canDecide: false,
 				people: ["ben"],
 			}),
 		);
@@ -898,7 +898,7 @@ describe("the people a hint reaches (peopleUnder)", () => {
 });
 
 describe("a person's Your turn, as the core answers a host (attention)", () => {
-	it("names the open asks their inbox lists as theirs, their own and those shared with them to decide, and when a snoozed one wakes", async () => {
+	it("names the open asks their inbox lists as theirs, their own and none shared with them, and when a snoozed one wakes", async () => {
 		const space = await workspaceOf("ada", "ben");
 		const ada = callerFor("ada", space);
 		const mine = await askedBy(space, "ada");
@@ -907,17 +907,17 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 		ok(await core().Asks_snooze(ada, { id: snoozed, owner: "ada", until }));
 		const closed = await askedBy(space, "ada");
 		ok(await core().Asks_reply(ada, { id: closed, owner: "ada", reply: { outcome: "dismissed" } }));
+		await benShares(space, await askedBy(space, "ben"), { people: ["ada"] });
 		const toDecide = await askedBy(space, "ben");
-		await benShares(space, toDecide, { people: ["ada"] });
-		const toSee = await askedBy(space, "ben");
 
 		ok(
 			await core().Asks_setAudience(callerFor("ben", space), {
-				id: toSee,
+				id: toDecide,
 				owner: "ben",
 				workspace: false,
 				groups: [],
-				canDecide: false,
+				// As an older page sends it: Ada may still only see it.
+				canDecide: true,
 				people: ["ada"],
 			}),
 		);
@@ -925,7 +925,7 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 
 		const turn = await core().attention(space, "ada");
 
-		expect(refsOf(turn)).toEqual([`ada/${mine}`, `ben/${toDecide}`].toSorted());
+		expect(refsOf(turn)).toEqual([`ada/${mine}`]);
 		expect(turn.wakes).toBe(until);
 	});
 
@@ -938,12 +938,11 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 			opened.push(`ada/${await askedBy(space, "ada")}`);
 		}
 
-		const shared = await askedBy(space, "ben");
-		await benShares(space, shared, { people: ["ada"] });
+		await benShares(space, await askedBy(space, "ben"), { people: ["ada"] });
 
 		const turn = await core().attention(space, "ada");
 
-		expect(refsOf(turn)).toEqual([...opened, `ben/${shared}`].toSorted());
+		expect(refsOf(turn)).toEqual(opened.toSorted());
 		expect(turn.wakes).toBeUndefined();
 	});
 
@@ -965,11 +964,11 @@ describe("a person's Your turn, as the core answers a host (attention)", () => {
 		).toEqual(["ada", "ben"]);
 	});
 
-	it("answers nothing for someone removed, though an ask they may decide is shared with everyone", async () => {
+	it("answers nothing for someone removed, though they had an ask of their own and one is shared with everyone", async () => {
 		const space = await workspaceOf("ada", "ben");
-		const id = await askedBy(space, "ben");
-		await benShares(space, id, { workspace: true });
-		expect(refsOf(await core().attention(space, "ada"))).toEqual([`ben/${id}`]);
+		const mine = await askedBy(space, "ada");
+		await benShares(space, await askedBy(space, "ben"), { workspace: true });
+		expect(refsOf(await core().attention(space, "ada"))).toEqual([`ada/${mine}`]);
 
 		await core().removePerson(space, "ada");
 

@@ -54,12 +54,11 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 /**
  * What a person may do with an ask. No one may ask back on one no agent hears (`unheard`), its asker
  * included. Otherwise the asker may do anything. Anyone it is shared with, by workspace, group or
- * name, may see it and ask back, and give a final answer only when its audience says `canDecide`;
- * they may never dismiss or share it. An ask a hook opened is theirs only to see: only the person
- * answers what their own Claude Code runs, and how it works next, and no one else's words reach it.
+ * name, may only see it: only the person answers their own agent, and no one else's words reach it.
+ * An audience's `canDecide` changes nothing, as one kept before sharing was only to see may say it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
-	const { owner, audience, hook, unheard = false } = ask;
+	const { owner, audience, unheard = false } = ask;
 
 	if (owner === me.id) {
 		return { see: true, askBack: !unheard, decide: true, dismiss: true, share: true };
@@ -70,13 +69,7 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 		audience.groups.some((group) => me.groups.includes(group)) ||
 		peopleOf(audience).includes(me.id);
 
-	return {
-		see: sees,
-		askBack: sees && !hook && !unheard,
-		decide: sees && audience.canDecide && !hook,
-		dismiss: false,
-		share: false,
-	};
+	return { see: sees, askBack: false, decide: false, dismiss: false, share: false };
 };
 
 /** The principals an ask is held under: those who see it are exactly those who hold one of them. */

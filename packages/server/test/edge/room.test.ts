@@ -176,8 +176,8 @@ describe("a thread's room, from the edge", () => {
 		owner.socket.close();
 	});
 
-	it("issues someone the thread lets decide a pass into the owner's room, able to edit", async () => {
-		const askId = await question("Decided in the room?");
+	it("issues someone the thread is shared with a pass into the owner's room, to see and not to edit, whatever an older page sent of deciding", async () => {
+		const askId = await question("Seen in the room?");
 		await sharedWithAda(askId, true);
 
 		const ada = await enter(
@@ -185,7 +185,7 @@ describe("a thread's room, from the edge", () => {
 		);
 
 		expect(inRoom(ada.admitted)).toEqual([
-			{ id: "ada", name: "ada", kind: "person", canEdit: true },
+			{ id: "ada", name: "ada", kind: "person", canEdit: false },
 		]);
 		ada.socket.close();
 	});

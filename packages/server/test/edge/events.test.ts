@@ -87,7 +87,7 @@ describe("the ask-events port, through the core's entry point", () => {
 		]);
 	});
 
-	it("hands over a sharee's HTTP reply as theirs, in the owner's record", async () => {
+	it("refuses a sharee's HTTP reply, and hands over nothing of it", async () => {
 		const askId = await askedThroughMcp(`Shared through the port ${crypto.randomUUID()}?`);
 
 		const shared = await api(
@@ -97,31 +97,21 @@ describe("the ask-events port, through the core's entry point", () => {
 
 		expect(shared.status).toBe(200);
 
-		// Ada, in the workspace, answers the owner's ask from her own inbox.
+		// Ada, in the workspace, tries to answer the owner's ask from her own inbox.
 		const replied = await api(`/asks/${askId}/reply?owner=${OWNER.actor.id}`, {
 			...json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] }),
 			token: TOKENS.ada.inbox,
 		});
 
-		expect(replied.status).toBe(200);
+		expect(replied.status).toBe(403);
 		const changes = await handedOver(OWNER.actor.id);
+		// The share is handed over, so nothing before it waits still.
+		expect(changes).toContainEqual(expect.objectContaining({ askId, type: "shared" }));
 
 		const theirs = changes.filter(
 			(change) => change.askId === askId && (change.type === "replied" || change.type === "closed"),
 		);
 
-		expect(theirs).toEqual([
-			expect.objectContaining({
-				type: "replied",
-				workspace: OWNER.space,
-				person: OWNER.actor.id,
-				actor: expect.objectContaining({ id: "ada" }),
-			}),
-			expect.objectContaining({
-				type: "closed",
-				person: OWNER.actor.id,
-				actor: expect.objectContaining({ id: "ada" }),
-			}),
-		]);
+		expect(theirs).toEqual([]);
 	});
 });

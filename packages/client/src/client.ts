@@ -401,8 +401,8 @@ export interface LoopbackApi {
 	readonly people: Effect.Effect<PeopleList, ApiError>;
 	/**
 	 * Shares one of this person's own asks: who it is shared with beyond them, the whole workspace,
-	 * some of its groups or some of its people, and whether they may give a final answer as well as
-	 * ask back. `people` names at most a hundred, each 1 to 256 characters, is left out when it names
+	 * some of its groups or some of its people. They may only see it: `canDecide` is kept false.
+	 * `people` names at most a hundred, each 1 to 256 characters, is left out when it names
 	 * no one, and never names the person, whom the server leaves out. Only the person shares, with
 	 * their own credential, and only their own asks: another's is refused with 404, an agent's
 	 * credential with 403, a group the workspace doesn't have with 422 `audience.unknown_group`,

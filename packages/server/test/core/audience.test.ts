@@ -93,12 +93,6 @@ const world = async () => {
 	return { space, ada, bo: callerFor("bo", space), cy: callerFor("cy", space), g1 };
 };
 
-/** `person` in `space`, with the name their gate shows them by. */
-const namedCaller = (person: string, name: string, space: string): Caller => ({
-	...callerFor(person, space),
-	actor: { id: person, name },
-});
-
 /** The caller's one open ask of `kind`, once a call still in flight has opened it. */
 const openedAs = async (caller: Caller, kind: Ask["kind"]): Promise<string> => {
 	for (let tries = 0; tries < 50; tries += 1) {
@@ -466,9 +460,19 @@ const inAnHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
 
 const followUp = (question: string): Reply => ({ outcome: "follow_up", question });
 
-/** What a sharee is told when they ask back on a hook's ask, which is shared with them to see. */
+/** An answer to a question's version 1, or to a prompt's: one choice picked. */
+const picked = (selected: string): Reply => ({
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: [selected] }],
+});
+
+/** What a sharee is told when they ask back: an ask is shared with them to see. */
 const ONLY_THE_ASKER_ASKS_BACK =
-	"Only the asker can ask back on a permission prompt or a plan: it's shared with you to see.";
+	"Only the asker can ask back on this thread: it's shared with you to see.";
+
+/** All a sharee may do with an ask. */
+const VIEW_ONLY = { see: true, askBack: false, decide: false, dismiss: false, share: false };
 
 const stores = async () => (await listDurableObjectIds(personStores())).length;
 
@@ -690,7 +694,9 @@ describe("an ask's audience", () => {
 		const own = await follow(ada, "own");
 		const audience = withGroups([g1], true);
 		const shared = await core().Asks_setAudience(ada, { id, owner: "ada", ...audience });
-		expect(shared).toMatchObject({ status: 200, body: { id, owner: "ada", audience } });
+		// Sharing lets no one answer, whatever the page sends.
+		const kept = { ...audience, canDecide: false };
+		expect(shared).toMatchObject({ status: 200, body: { id, owner: "ada", audience: kept } });
 		await until(() =>
 			own.frames.some((frame) => frame.type === "ask.updated" && frame.ask.id === id),
 		);
@@ -699,8 +705,22 @@ describe("an ask's audience", () => {
 			frame.type === "ask.updated" && frame.ask.id === id ? [frame.ask] : [],
 		);
 
-		expect(heard.map((ask) => ask.audience)).toEqual([audience]);
-		expect((await read(ada, id, "ada")).audience).toEqual(audience);
+		expect(heard.map((ask) => ask.audience)).toEqual([kept]);
+		expect((await read(ada, id, "ada")).audience).toEqual(kept);
+
+		// The store keeps it so whoever calls it, as a core on older code does during a deploy: a server
+		// from before, after a rollback, reads what the row says.
+		await Effect.runPromise(
+			personClientFor(ada.space, "ada").setAudience(id, everyone(true), { id: "ada" }, true),
+		);
+
+		expect(
+			await runInDurableObject(personStub(ada.space, "ada"), (_object, state) =>
+				state.storage.sql
+					.exec("SELECT json_extract(audience, '$.canDecide') AS stored FROM asks WHERE id = ?", id)
+					.toArray(),
+			),
+		).toEqual([{ stored: 0 }]);
 	});
 
 	it("serves an audience that names no one person without a people key", async () => {
@@ -796,16 +816,15 @@ describe("an ask's audience", () => {
 		}
 
 		for (const id of [prompt.askId, plan.askId]) {
-			// Shared so others may decide: refused, and nothing changes.
+			// Shared so others may decide, as a page on older code asks: taken, and kept as only to see.
 			for (const audience of [everyone(true), withGroups([g1], true)]) {
 				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-				expect(await core().Asks_setAudience(ada, { id, owner: "ada", ...audience })).toMatchObject(
-					{ status: 422, body: { code: "audience.hook_undecidable" } },
-				);
+				expect((await share(ada, id, audience)).audience).toEqual({
+					...audience,
+					canDecide: false,
+				});
 			}
 
-			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 			// Shared for them to see: taken.
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, withGroups([g1]));
@@ -969,7 +988,6 @@ describe("an ask's audience", () => {
 		}
 
 		await relayedFrom(ada);
-		const viewOnly = { see: true, askBack: false, decide: false, dismiss: false, share: false };
 
 		const heard = (id: string) =>
 			theirs.frames.findLast(
@@ -980,8 +998,8 @@ describe("an ask's audience", () => {
 
 		for (const id of ids) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			expect((await read(bo, id, "ada")).permissions, id).toEqual(viewOnly);
-			expect(heard(id), id).toMatchObject({ ask: { permissions: viewOnly } });
+			expect((await read(bo, id, "ada")).permissions, id).toEqual(VIEW_ONLY);
+			expect(heard(id), id).toMatchObject({ ask: { permissions: VIEW_ONLY } });
 		}
 
 		// The person herself may do anything with them.
@@ -995,7 +1013,7 @@ describe("an ask's audience", () => {
 		theirs.socket.close();
 	});
 
-	it("stamps an auto-mode block's update shared with a group that may decide as one no one asks back on, in what a sharee reads and hears and what its owner reads, and refuses a sharee's question back as its owner's, in the same words", async () => {
+	it("stamps an auto-mode block's update shared with a group as one no one asks back on, in what a sharee reads and hears and what its owner reads, and refuses a sharee's question back as its owner's, in the same words", async () => {
 		const { ada, bo, g1 } = await world();
 		const theirs = await follow(bo, "workspace");
 
@@ -1017,7 +1035,7 @@ describe("an ask's audience", () => {
 		}
 
 		const id = told.askId;
-		await share(ada, id, withGroups([g1], true));
+		await share(ada, id, withGroups([g1]));
 		await relayedFrom(ada);
 
 		const heard = () =>
@@ -1026,9 +1044,8 @@ describe("an ask's audience", () => {
 			);
 
 		await until(() => heard() !== undefined);
-		const sharee = { see: true, askBack: false, decide: true, dismiss: false, share: false };
-		expect((await read(bo, id, "ada")).permissions).toEqual(sharee);
-		expect(heard()).toMatchObject({ ask: { permissions: sharee } });
+		expect((await read(bo, id, "ada")).permissions).toEqual(VIEW_ONLY);
+		expect(heard()).toMatchObject({ ask: { permissions: VIEW_ONLY } });
 
 		expect((await read(ada, id, "ada")).permissions).toEqual({
 			see: true,
@@ -1052,25 +1069,21 @@ describe("an ask's audience", () => {
 			});
 		}
 
-		// Bo may decide it, as its audience lets him: he marks it read.
+		// Nor may Bo mark it read: it is hers to.
 		expect(
-			(await core().Asks_reply(bo, { id, owner: "ada", reply: { outcome: "read", version: 1 } }))
-				.status,
-		).toBe(200);
+			await core().Asks_reply(bo, { id, owner: "ada", reply: { outcome: "read", version: 1 } }),
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 		theirs.socket.close();
 	});
 
-	it("names the sharee who asked back, to the owner's agent", async () => {
-		const { space, g1 } = await world();
-		const ada = namedCaller("ada", "Ada", space);
-		const bo = namedCaller("bo", "Bo", space);
+	it("refuses all a sharee sends, as the iPhone app 1.0 sends it, changes nothing and leaves the owner's agent waiting", async () => {
+		const { ada, bo, g1 } = await world();
 
+		// Each of Ada's agents waits on its ask.
 		const call = core().askQuestion(
 			ada,
 			{
-				questions: [
-					{ question: "Ship it on Friday?", options: [{ label: "Yes" }, { label: "No" }] },
-				],
+				questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }],
 				project: "audience",
 			},
 			undefined,
@@ -1078,58 +1091,122 @@ describe("an ask's audience", () => {
 			undefined,
 		);
 
-		const id = await openedAs(ada, "question");
-		await share(ada, id, withGroups([g1]));
+		const questionId = await openedAs(ada, "question");
+		const reviewId = await reviewed(ada, "The page", [{ type: "markdown", text: "Flat." }]);
 
+		const prompt = await core().askPermission(
+			ada,
+			{ tool: "Bash", input: '{"command":"rm -rf build"}', session: "s", cwd: "/p/audience" },
+			undefined,
+			waiting(200),
+			undefined,
+		);
+
+		const action = await core().requestAction(
+			ada,
+			{ title: "Rotate the keys", project: "audience" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (prompt.outcome !== "waiting" || action.outcome !== "started") {
+			throw new Error("setup");
+		}
+
+		// What its buttons send: Send, Ask back, Approve, Request changes, Allow, Reject, Done, Can't do
+		// this, and Dismiss.
+		const presses: ReadonlyArray<readonly [string, ReadonlyArray<Reply>]> = [
+			[questionId, [picked("Yes"), followUp("Which Friday?"), { outcome: "dismissed" }]],
+			[
+				reviewId,
+				[
+					{ outcome: "approved", version: 1 },
+					{ outcome: "changes_requested", version: 1, comment: "Shorter." },
+				],
+			],
+			[prompt.askId, [picked("Allow"), picked("Deny")]],
+			[
+				action.askId,
+				[
+					{ outcome: "done", version: 1 },
+					{ outcome: "cant_do", version: 1, reason: "No access." },
+				],
+			],
+		];
+
+		for (const [id, replies] of presses) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await share(ada, id, withGroups([g1], true));
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const before = await read(ada, id, "ada");
+
+			for (const reply of replies) {
+				expect(
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+					await core().Asks_reply(bo, { id, owner: "ada", reply }),
+					`${before.kind} ${reply.outcome}`,
+				).toMatchObject({ status: 403, body: { code: "ask.denied" } });
+			}
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(await read(ada, id, "ada")).toEqual(before);
+			expect(before).toMatchObject({ status: "awaiting_human", thread: [] });
+		}
+
+		// Her agent hears her own answer, and it alone.
 		expect(
-			(await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Which Friday?") })).status,
+			(await core().Asks_reply(ada, { id: questionId, owner: "ada", reply: picked("No") })).status,
 		).toBe(200);
 		expect(await call).toMatchObject({
 			outcome: "replied",
-			askId: id,
-			message: [
-				`"Bo", whom Ada shared this with, asked back on question "Ship it on Friday?" (${id}): Which Friday?`,
-				`Next: update_ask (askId "${id}") with your answer in message. You can change the options in the same call.`,
-			].join("\n"),
+			message: expect.stringMatching(/^Answered: question "Ship it\?" \([^)]+\)\.\n.*"No"/),
 		});
 	});
 
-	it("names the sharee who gave the final answer, to the owner's agent", async () => {
-		const { space, g1 } = await world();
-		const ada = namedCaller("ada", "Ada", space);
-		const bo = namedCaller("bo", "Bo", space);
+	it("tells the owner of a shared ask everything on their own feed alone, and its readers only to see it", async () => {
+		const { ada, bo, g1 } = await world();
+		const [own, shared] = [await follow(ada, "own"), await follow(ada, "workspace")];
+		const theirs = await follow(bo, "workspace");
+		const id = await asked(ada, "Hers on both?");
+		await share(ada, id, { workspace: true, groups: [g1], canDecide: false });
+		await relayedFrom(ada);
 
-		const call = core().askQuestion(
-			ada,
-			{
-				questions: [
-					{ question: "Ship it on Friday?", options: [{ label: "Yes" }, { label: "No" }] },
-				],
-				project: "audience",
-			},
-			undefined,
-			waiting(10_000),
-			undefined,
+		const heard = ({ frames }: typeof own) =>
+			frames.flatMap((frame) =>
+				(frame.type === "ask.updated" || frame.type === "ask.opened") &&
+				frame.ask.id === id &&
+				frame.ask.owner === "ada"
+					? [frame.ask.permissions]
+					: [],
+			);
+
+		await until(() => [own, theirs].every((feed) => heard(feed).length > 0));
+		const everything = { see: true, askBack: true, decide: true, dismiss: true, share: true };
+		expect(new Set(heard(own).map((may) => JSON.stringify(may))).size).toBe(1);
+		expect(heard(own).at(-1)).toEqual(everything);
+		expect(heard(theirs).at(-1)).toEqual(VIEW_ONLY);
+		// The workspace's feed leaves out a person's own asks, so no second copy says otherwise.
+		expect(heard(shared)).toEqual([]);
+
+		// So does each feed's first frame, as a client that comes back gets it.
+		const again = [
+			await follow(ada, "own"),
+			await follow(ada, "workspace"),
+			await follow(bo, "workspace"),
+		];
+
+		const firstFrames = again.map(({ frames: [frame] }) =>
+			frame?.type === "snapshot"
+				? frame.snapshot.open.flatMap((ask) => (ask.id === id ? [ask.permissions] : []))
+				: [],
 		);
 
-		const id = await openedAs(ada, "question");
-		await share(ada, id, withGroups([g1], true));
+		expect(firstFrames).toEqual([[everything], [], [VIEW_ONLY]]);
 
-		const answer: Reply = {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: ["No"], text: "Monday instead." }],
-		};
-
-		expect((await core().Asks_reply(bo, { id, owner: "ada", reply: answer })).status).toBe(200);
-		expect(await call).toMatchObject({
-			outcome: "replied",
-			askId: id,
-			message: [
-				`Answered: question "Ship it on Friday?" (${id}), by "Bo", whom Ada shared this with.`,
-				'Question 1: "No". They wrote: "Monday instead."',
-			].join("\n"),
-		});
+		for (const { socket } of [own, shared, theirs, ...again]) {
+			socket.close();
+		}
 	});
 
 	it("turns away anyone else who tries to share it", async () => {
@@ -1171,8 +1248,8 @@ describe("an ask's audience", () => {
 		await relayedFrom(ada);
 		const created = Date.parse(opened.createdAt);
 		expect(await pointers(space)).toEqual([
-			{ principal: `g:${g1}`, state: 0, at: created, askId: id, owner: "ada", canDecide: 1 },
-			{ principal: "w", state: 0, at: created, askId: id, owner: "ada", canDecide: 1 },
+			{ principal: `g:${g1}`, state: 0, at: created, askId: id, owner: "ada", canDecide: 0 },
+			{ principal: "w", state: 0, at: created, askId: id, owner: "ada", canDecide: 0 },
 		]);
 		expect(await core().closeAsk(ada, { askId: id, reason: "Not needed now." })).toMatchObject({
 			outcome: "done",
@@ -1180,8 +1257,8 @@ describe("an ask's audience", () => {
 		await relayedFrom(ada);
 		const closed = Date.parse((await read(ada, id, "ada")).closedAt ?? "");
 		expect(await pointers(space)).toEqual([
-			{ principal: `g:${g1}`, state: 1, at: closed, askId: id, owner: "ada", canDecide: 1 },
-			{ principal: "w", state: 1, at: closed, askId: id, owner: "ada", canDecide: 1 },
+			{ principal: `g:${g1}`, state: 1, at: closed, askId: id, owner: "ada", canDecide: 0 },
+			{ principal: "w", state: 1, at: closed, askId: id, owner: "ada", canDecide: 0 },
 		]);
 		await share(ada, id, UNSHARED);
 		await relayedFrom(ada);
@@ -1414,7 +1491,7 @@ describe("an ask's audience", () => {
 		);
 	});
 
-	it("reads and answers a shared ask through the workspace's store", async () => {
+	it("reads a shared ask through the workspace's store, and answers none", async () => {
 		const { ada, bo, cy, g1 } = await world();
 		const id = await asked(ada, "Answer for me?");
 		await share(ada, id, withGroups([g1]));
@@ -1426,7 +1503,7 @@ describe("an ask's audience", () => {
 		expect(await core().Asks_read(cy, { id, owner: "ada" })).toMatchObject({ status: 404 });
 		expect(
 			await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Which Friday?") }),
-		).toMatchObject({ status: 200, body: { id, status: "awaiting_agent" } });
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 		expect(
 			await core().Asks_reply(bo, {
 				id,
@@ -1458,7 +1535,7 @@ describe("an ask's audience", () => {
 				reply: { outcome: "done", version: 1 },
 			}),
 		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
-		expect((await read(ada, id, "ada")).thread).toHaveLength(1);
+		expect((await read(ada, id, "ada")).thread).toEqual([]);
 		expect((await read(ada, action.askId, "ada")).status).toBe("awaiting_human");
 	});
 
@@ -1467,7 +1544,7 @@ describe("an ask's audience", () => {
 		const id = await asked(ada, "Ship it on Friday?");
 		await share(ada, id, withGroups([g1]));
 		await relayedFrom(ada);
-		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+		const sharee = VIEW_ONLY;
 		const owner = { askBack: true, decide: true, dismiss: true, share: true, see: true };
 
 		const permissionsIn = (asks: ReadonlyArray<Ask>) =>
@@ -1481,18 +1558,38 @@ describe("an ask's audience", () => {
 		expect(permissionsIn(await listOf(ada, "open"))).toEqual([owner]);
 		expect(permissionsIn(ok(await core().Snapshots_read(ada, {})).body.open)).toEqual([owner]);
 
-		// So is what his question back and his snooze answer, and her share.
-		const askedBack = ok(
-			await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Which Friday?") }),
-		);
-
-		expect(askedBack.body.permissions).toEqual(sharee);
+		// So is what his snooze answers, and her share.
 		const snoozed = ok(await core().Asks_snooze(bo, { id, owner: "ada", until: inAnHour() }));
 		expect(snoozed.body.permissions).toEqual(sharee);
 		expect((await share(ada, id, withGroups([g1], true))).permissions).toEqual(owner);
-		// Once she lets the group decide, he may.
+	});
+
+	it("reads an ask kept as one its sharees may decide as one they may only see", async () => {
+		const { space, ada, bo, g1 } = await world();
+		const id = await asked(ada, "Theirs to decide, before this code?");
+		await share(ada, id, withGroups([g1]));
 		await relayedFrom(ada);
-		expect((await read(bo, id, "ada")).permissions).toEqual({ ...sharee, decide: true });
+
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			state.storage.sql.exec(
+				"UPDATE asks SET audience = json_set(audience, '$.canDecide', json('true')) WHERE id = ?",
+				id,
+			);
+		});
+
+		for (const reader of [ada, bo]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect((await read(reader, id, "ada")).audience).toEqual(withGroups([g1]));
+		}
+
+		expect((await read(bo, id, "ada")).permissions).toEqual(VIEW_ONLY);
+		expect(
+			await core().Asks_reply(bo, {
+				id,
+				owner: "ada",
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
+			}),
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 	});
 
 	it("reads no ask whose record names no audience, or no one who raised it", async () => {
@@ -1593,7 +1690,7 @@ describe("an ask's audience", () => {
 
 		expect(question(await read(cy, id, "ada"))).toBe("Ada's?");
 		expect(question(await read(cy, id, "bo"))).toBe("Bo's?");
-		await core().Asks_reply(cy, { id, owner: "bo", reply: followUp("Whose is this?") });
+		ok(await core().Asks_reply(bo, { id, owner: "bo", reply: followUp("Whose is this?") }));
 		expect((await read(bo, id, "bo")).thread).toHaveLength(1);
 		expect((await read(ada, id, "ada")).thread).toHaveLength(0);
 		const wakes = inAnHour();
@@ -2156,29 +2253,6 @@ describe("an ask's audience", () => {
 		expect(await pointers(space)).toEqual(moved);
 	});
 
-	it("never takes back what a later read let its sharees decide", async () => {
-		const { space, ada } = await world();
-		const id = await asked(ada, "Theirs to decide before its earlier read lands?");
-		holdTheRelay(space);
-		await share(ada, id, everyone());
-		const seeing = await read(ada, id, "ada");
-		await share(ada, id, everyone(true));
-		const deciding = await read(ada, id, "ada");
-		const workspace = spaceClientFor(space, { id: "ada", groups: [] });
-
-		await Effect.runPromise(
-			workspace.applyShares("ada", [relayed(deciding, { ...deciding, ...UNHOOKED }, [], 2)]),
-		);
-
-		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, canDecide: 1 }]);
-
-		await Effect.runPromise(
-			workspace.applyShares("ada", [relayed(seeing, { ...seeing, ...UNHOOKED }, [], 1)]),
-		);
-
-		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, canDecide: 1 }]);
-	});
-
 	it("holds each ask to its own reads, so a later read of one holds back no other", async () => {
 		const { space, ada } = await world();
 		const early = await asked(ada, "Its later read landed first?");
@@ -2412,7 +2486,7 @@ describe("an ask's audience", () => {
 		expect((await core().Files_read(cy, { uploadId: image, owner: "ada" })).status).toBe(200);
 		expect(
 			await core().Asks_reply(cy, { id, owner: "ada", reply: followUp("Which screen?") }),
-		).toMatchObject({ status: 200, body: { id, status: "awaiting_agent" } });
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 		expect(await keysIn(cy, "open")).toEqual([key(id, "ada")]);
 	});
 });
@@ -2463,7 +2537,7 @@ const withPeople = (people: ReadonlyArray<string>, canDecide = false): Audience 
 });
 
 describe("an ask shared with people", () => {
-	it("lists it for the person and lets them answer it, and for no one else", async () => {
+	it("lists it for the person to see, and for no one else", async () => {
 		const { ada, bo, cy } = await world();
 		const id = await asked(ada, "Answer for me, bo?");
 		await share(ada, id, withPeople(["bo"], true));
@@ -2477,7 +2551,7 @@ describe("an ask shared with people", () => {
 				owner: "ada",
 				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 			}),
-		).toMatchObject({ status: 200, body: { id, status: "closed" } });
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 	});
 
 	it("keeps each person once, leaves the owner out, and refuses more than a hundred", async () => {
@@ -2502,44 +2576,11 @@ describe("an ask shared with people", () => {
 		expect((await read(ada, id, "ada")).audience?.people).toEqual(["bo"]);
 	});
 
-	it("asks for a recent sign-in to let a person answer, and not to let them see", async () => {
+	it("needs no recent sign-in, whatever an older page sends of deciding", async () => {
 		const { ada } = await world();
 		const stale = { ...ada, freshUntil: Date.now() - 1 };
 		const id = await asked(ada, "Fresh?");
-
-		expect(
-			await core().Asks_setAudience(stale, { id, owner: "ada", ...withPeople(["bo"], true) }),
-		).toMatchObject({ status: 403, body: { code: "auth.reauthenticate" } });
-		expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
-
-		expect(
-			await core().Asks_setAudience(stale, { id, owner: "ada", ...withPeople(["bo"]) }),
-		).toMatchObject({ status: 200 });
-	});
-
-	it("shares a hook's ask with people only to see", async () => {
-		const { ada } = await world();
-
-		const prompt = await core().askPermission(
-			ada,
-			{ tool: "Bash", input: '{"command":"ls"}', session: "s", cwd: "/p/audience" },
-			undefined,
-			waiting(200),
-			undefined,
-		);
-
-		if (prompt.outcome !== "waiting") {
-			throw new Error("setup");
-		}
-
-		expect(
-			await core().Asks_setAudience(ada, {
-				id: prompt.askId,
-				owner: "ada",
-				...withPeople(["bo"], true),
-			}),
-		).toMatchObject({ status: 422, body: { code: "audience.hook_undecidable" } });
-		expect((await share(ada, prompt.askId, withPeople(["bo"]))).audience?.people).toEqual(["bo"]);
+		expect((await share(stale, id, withPeople(["bo"], true))).audience).toEqual(withPeople(["bo"]));
 	});
 
 	it("stores and serves no people key for no one person, and reads a row from before people as none", async () => {
@@ -2694,7 +2735,7 @@ describe("an ask shared with a person who leaves the workspace", () => {
 		holdTheRelay(space);
 		await core().removePerson(space, "bo");
 
-		const alone: Audience = { workspace: false, groups: [], canDecide: true };
+		const alone: Audience = { workspace: false, groups: [], canDecide: false };
 		expect((await read(ada, id, "ada")).audience).toEqual(alone);
 		expect((await read(ada, both, "ada")).audience).toEqual(withPeople(["cy"]));
 
@@ -2969,7 +3010,7 @@ describe("an ask shared with a person before they left the workspace", () => {
 		await share(ada, id, withPeople(["bo"], true));
 		await core().removePerson(space, "bo");
 		// Back by the same id before her relay has run: her store still names him.
-		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"], true));
+		expect((await read(ada, id, "ada")).audience).toEqual(withPeople(["bo"]));
 		expect(await snapshotOf(bo)).toEqual({ open: [], recent: [] });
 		expect(await core().Asks_read(bo, { id, owner: "ada" })).toMatchObject({ status: 404 });
 		expect(
@@ -2983,7 +3024,7 @@ describe("an ask shared with a person before they left the workspace", () => {
 		expect((await read(ada, id, "ada")).audience).toEqual({
 			workspace: false,
 			groups: [],
-			canDecide: true,
+			canDecide: false,
 		});
 		expect(await snapshotOf(bo)).toEqual({ open: [], recent: [] });
 		expect(await core().Asks_read(bo, { id, owner: "ada" })).toMatchObject({ status: 404 });
@@ -3479,12 +3520,12 @@ describe("a store's background jobs' retries, kept with the store", () => {
 			},
 		});
 
-		// What they hold still answers: the closed ask, the file, and a sharee's reply to an open one.
+		// What they hold still answers: the closed ask, the file, and the owner's reply to an open one.
 		expect((await read(bo, answered, "ada")).status).toBe(
 			(await read(ada, answered, "ada")).status,
 		);
 		expect((await core().Files_read(bo, { uploadId: image, owner: "ada" })).status).toBe(200);
-		ok(await core().Asks_reply(bo, { id: open, owner: "ada", reply: yes }));
+		ok(await core().Asks_reply(ada, { id: open, owner: "ada", reply: yes }));
 		expect((await read(ada, open, "ada")).status).not.toBe("awaiting_human");
 
 		// The ticket from before opens nothing, and a new one does.

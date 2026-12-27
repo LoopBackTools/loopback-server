@@ -1,6 +1,5 @@
 import {
 	askKey,
-	EVERYONE,
 	groupPrincipal,
 	peopleOf,
 	permissionsOf,
@@ -26,8 +25,6 @@ import {
 	AskClosed,
 	AskNotFound,
 	AskOpen,
-	HookUndecidable,
-	SignInStale,
 	SnoozeInvalid,
 	SpaceErasing,
 	SpacePaused,
@@ -61,33 +58,10 @@ import { AskStore } from "./store.ts";
  */
 
 /**
- * The principals whose holders an audience lets give the ask a final answer, beside its owner, who
- * always may: the workspace, its groups and its people when it says `canDecide`, and no one when it
- * doesn't.
- */
-const decidersOf = (audience: Audience): ReadonlySet<string> =>
-	new Set(
-		audience.canDecide
-			? [
-					...(audience.workspace ? [EVERYONE] : []),
-					...audience.groups.map(groupPrincipal),
-					...peopleOf(audience).map(personPrincipal),
-				]
-			: [],
-	);
-
-/** Whether two audiences let the same people give an ask a final answer. */
-const sameDeciders = (before: Audience, after: Audience): boolean => {
-	const was = decidersOf(before);
-	const is = decidersOf(after);
-
-	return was.size === is.size && [...was].every((principal) => is.has(principal));
-};
-
-/**
  * An audience as an ask keeps it: each group and each person once, in order, and never `owner`
  * among its people, as an owner is never their own sharee. `people` is left out when it names no
- * one, so an audience of no one person reads as it did before people.
+ * one, so an audience of no one person reads as it did before people. Whoever it reaches may only see
+ * the ask (`permissionsOf`), so `canDecide` is kept false, whatever a page on older code sends.
  */
 const keptAs = (audience: Audience, owner: string): Audience => {
 	const people = [...new Set(peopleOf(audience))].filter((id) => id !== owner).toSorted();
@@ -95,7 +69,7 @@ const keptAs = (audience: Audience, owner: string): Audience => {
 	const kept: Audience = {
 		workspace: audience.workspace,
 		groups: [...new Set(audience.groups)].toSorted(),
-		canDecide: audience.canDecide,
+		canDecide: false,
 	};
 
 	if (people.length > 0) {
@@ -133,8 +107,7 @@ const stampsOf = (
  * the principals it no longer reaches, with its changes for the host's ask-events port, made by
  * `by` at `at`, each carrying the audience the ask now has and never what anyone was stamped with:
  * `shared` with the principals it now reaches that it didn't, then `unshared` with those it no
- * longer does, each only when there are some; and a change to `canDecide` alone, which moves no
- * principal, as `shared` with none. An audience set as it was records nothing. It sets the alarm
+ * longer does, each only when there are some. An audience set as it was records nothing. It sets the alarm
  * that sends the relay and hands the changes over, and answers the ask's record as it now stands.
  */
 const writeAudience = Effect.fnUntraced(function* (
@@ -151,18 +124,12 @@ const writeAudience = Effect.fnUntraced(function* (
 	const added = reaches.filter((principal) => !before.includes(principal));
 	const dropped = before.filter((principal) => !reached.has(principal));
 
-	// Who may decide changed, and no one came or went: the record still hears of it.
-	const decidesOnly =
-		added.length === 0 && dropped.length === 0 && kept.canDecide !== found.audience.canDecide;
-
 	const stamps = stampsOf(found, kept, epochs);
 	yield* (yield* AskStore).setAudience(found.id, kept, stamps);
 	const change = { at, askId: found.id, actor: by, audience: kept } as const;
 
 	const changes = [
-		...(added.length === 0 && !decidesOnly
-			? []
-			: [{ ...change, type: "shared" as const, principals: added }]),
+		...(added.length === 0 ? [] : [{ ...change, type: "shared" as const, principals: added }]),
 		...(dropped.length === 0
 			? []
 			: [{ ...change, type: "unshared" as const, principals: dropped }]),
@@ -190,19 +157,15 @@ const writeAudience = Effect.fnUntraced(function* (
  * the store's person shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must
  * be the call's reader. The groups and the people are the core's to check before it calls, the
  * people as it reads their counts, so a removal that begins after that read leaves the share
- * stamped with the count they had until it began. An ask a hook opened, a permission prompt or a
- * plan's review, is shared only for others to see (`permissionsOf`): an audience with `canDecide`
- * on one fails `HookUndecidable`, writing nothing, as only the person decides what their Claude
- * Code does. Who may give an ask a final answer is authority over it: an audience that would change
- * it (`decidersOf`), set by someone whose sign-in the core found no longer recent enough
- * (`signedInRecently` false), fails `SignInStale`, writing nothing. One that changes only who sees
- * the ask, or leaves it as it was, is set whatever their sign-in.
+ * stamped with the count they had until it began. Whoever it reaches may only see
+ * the ask, so no change of it moves authority, and it is set whatever their sign-in.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
 	audience: Audience,
 	by: Actor,
-	signedInRecently: boolean,
+	// What a core on older code says of the sign-in. Nothing reads it: a share gives no one a say.
+	_signedInRecently: boolean,
 	epochs: Readonly<Record<string, number>> = {},
 ) {
 	yield* marksFor(by.id);
@@ -212,14 +175,6 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const { before, record } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
-
-			if (found.hook !== null && kept.canDecide) {
-				return yield* new HookUndecidable({ askId: found.id });
-			}
-
-			if (!signedInRecently && !sameDeciders(found.audience, kept)) {
-				return yield* new SignInStale({ askId: found.id });
-			}
 
 			return { before: found.audience, record: yield* writeAudience(found, kept, by, at, epochs) };
 		}),
@@ -405,7 +360,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			const told: Array<{
 				relayed: RelayedAsk;
 				reached: Array<string>;
-				/** Those reached whose pointer this batch made, moved or let decide anew. */
+				/** Those reached whose pointer this batch made or moved. */
 				repointed: Array<string>;
 				lost: Array<string>;
 				/** Those lost that held a pointer: a share undone before it was relayed reached no one. */
@@ -457,7 +412,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 					(principal) => principal !== own && !gone.has(principal) && !skipped.has(principal),
 				);
 
-				// Those whose pointer it made, moved or let decide anew: their Your turn moved, whatever the
+				// Those whose pointer it made or moved: their Your turn moved, whatever the
 				// relay says its changes were.
 				const repointed: Array<string> = [];
 
@@ -498,8 +453,8 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 
 			// Everyone each ask reaches, and everyone it no longer does, may have a new Your turn: its
 			// owner's store made its owner due as the change was made. A relay that only tells of an
-			// agent following hints no one it still reached as it did, but those whose pointer it made,
-			// moved or let decide anew, as after a relay row dropped for good, are hinted all the same.
+			// agent following hints no one it still reached as it did, but those whose pointer it made
+			// or moved, as after a relay row dropped for good, are hinted all the same.
 			yield* attentionDue(
 				yield* peopleUnder(
 					told.flatMap(({ relayed, reached, repointed, left }) =>

@@ -425,14 +425,14 @@ describe("a thread's room, as its owner's store holds it", () => {
 		bo.socket.close();
 	});
 
-	it("lets a sharee the thread lets decide edit", async () => {
+	it("admits a sharee unable to edit, though an older page shared the thread as one they may decide", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
 		await shareWithBo(space, ada, askId, true);
 
 		const bo = await enter(await boTicket(space, askId));
 
-		expect(peersOf(bo.admitted).find((peer) => peer.id === "bo")?.canEdit).toBe(true);
+		expect(peersOf(bo.admitted).find((peer) => peer.id === "bo")?.canEdit).toBe(false);
 		bo.socket.close();
 	});
 
@@ -721,19 +721,21 @@ describe("a thread's room as access changes", () => {
 		owner.socket.close();
 	});
 
-	it("closes a sharee's room socket when the thread no longer lets them decide, so they come back unable to edit", async () => {
+	it("keeps a sharee's room socket open as the thread is shared with them again, whatever an older page says of deciding", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await shareWithBo(space, ada, askId, true);
+		await shareWithBo(space, ada, askId, false);
 		const bo = await enter(await boTicket(space, askId));
-		expect(peersOf(bo.admitted).find((peer) => peer.id === "bo")?.canEdit).toBe(true);
 
+		await run(ada.setAudience(askId, sharedWithBo(true), ADA, true));
 		await run(ada.setAudience(askId, sharedWithBo(false), ADA, true));
 
-		expect(await bo.closed).toBe(4001);
-		const again = await enter(await boTicket(space, askId));
-		expect(peersOf(again.admitted).find((peer) => peer.id === "bo")?.canEdit).toBe(false);
-		again.socket.close();
+		expect(await closedWithin(bo.closed, 500)).toBe("open");
+		hello(bo, 1, [2]);
+		await bo.heard((frame) => frame.t === "source" && frame.at.block === 2);
+		edit(bo, 1, 2, 0);
+		await bo.heard((frame) => frame.t === "refused" && frame.reason === "cannot-edit");
+		bo.socket.close();
 	});
 
 	it("closes a sharee's room socket within 2 s of their leaving the group it was shared with, as the workspace's store's alarm delivers the leave at once", async () => {
@@ -1932,34 +1934,22 @@ describe("a thread's room socket that ends", () => {
 	it("is heard no more from its end, and told nothing, its edits among them, and the others go on", async () => {
 		const { space, ada } = fresh();
 		const askId = await review(ada);
-		await shareWithBo(space, ada, askId, true);
 		const ends = Date.now() + 60 * 60_000;
-
-		const bo = await enter(
-			await run(
-				spaceClientFor(space, { id: "bo", groups: [] }).roomTicketTheirs(
-					"ada",
-					askId,
-					"Bo",
-					HZ,
-					ends,
-				),
-			),
-		);
-
+		// Ada on two devices, as only she may edit: the first's pass ends, the other's doesn't.
+		const ending = await enter(await run(ada.roomTicket(askId, "Ada", HZ, ends)));
 		const owner = await adaEnters(ada, askId);
-		holdRoomSocket(bo.admitted.client, ends - 1);
-		edit(bo, 1, 2, 0);
+		holdRoomSocket(ending.admitted.client, ends - 1);
+		edit(ending, 1, 2, 0);
 		await owner.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
-		await bo.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
+		await ending.heard((frame) => frame.t === "edited" && frame.at.rev === 1);
 
-		holdRoomSocket(bo.admitted.client, ends);
-		const heard = bo.frames.length;
-		edit(bo, 1, 2, 1);
-		expect(await closedWithin(bo.closed)).toBe(4002);
+		holdRoomSocket(ending.admitted.client, ends);
+		const heard = ending.frames.length;
+		edit(ending, 1, 2, 1);
+		expect(await closedWithin(ending.closed)).toBe(4002);
 		edit(owner, 1, 3, 0);
 		await settled(owner);
-		expect(bo.frames).toHaveLength(heard);
+		expect(ending.frames).toHaveLength(heard);
 
 		const revs = (await heldIn(personStub(space, "ada"), askId)).map(({ block, rev }) => ({
 			block,
@@ -1970,7 +1960,7 @@ describe("a thread's room socket that ends", () => {
 			{ block: 2, rev: 1 },
 			{ block: 3, rev: 1 },
 		]);
-		releaseRoomSocket(bo.admitted.client);
+		releaseRoomSocket(ending.admitted.client);
 		owner.socket.close();
 	});
 

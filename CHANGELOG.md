@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Whoever an ask is shared with can look at it, and only its owner answers.** Until now they could ask back,
+  and answer too where the owner let them. Now a reply or a diagram edit from anyone but the owner is refused, as
+  it always was on a permission or a plan, and asks shared before follow. `canDecide` stays in the contract for
+  older pages: it is taken without an error, kept false, and read as false. Sharing no longer asks for a recent
+  sign-in, as it gives no one a say. On a deployment without `CF_VERSION_METADATA`, a diagram that a reader who
+  could answer already has open goes on taking their edits until its connection ends.
+
 ## [0.14.3] - 2026-12-27
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
