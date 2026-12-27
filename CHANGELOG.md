@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.4] - 2026-12-28
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.14.3 has nothing to set, and its edge serves cores on 0.14.3 as they
+are.
 
 - **Whoever an ask is shared with can look at it, and only its owner answers.** Until now they could ask back,
   and answer too where the owner let them. Now a reply or a diagram edit from anyone but the owner is refused, as
