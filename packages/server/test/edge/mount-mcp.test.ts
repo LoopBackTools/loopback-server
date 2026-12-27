@@ -300,6 +300,20 @@ describe("a mount's part, handed the request", () => {
 		expect(answer.requestId).toMatch(/^[0-9a-f-]{36}$/);
 	});
 
+	it("is told what the program that calls it calls itself, as that says it, and nothing where it says nothing", async () => {
+		const { edge } = mounted();
+		const agent = await connect({ mode: "legacy", edge });
+		const unsaid = answerIn(await agent.callTool({ name: FIXTURE_TOOL, arguments: { say: "Hi" } }));
+		await agent.close();
+
+		// A client of the 2025 era names itself only as it connects.
+		expect(unsaid.client).toBeNull();
+
+		const said = await callTool(FIXTURE_TOOL, { say: "Hi" }, { edge, declare: false });
+
+		expect(answerIn(said.result).client).toBe("tasks-test 1.0.0");
+	});
+
 	it("tells a client that asked for progress what the part says its wait is for", async () => {
 		const { edge } = mounted();
 

@@ -279,6 +279,13 @@ export interface MountRequest {
 	/** The deployment's budgets: how long a call waits, and a check holds. */
 	readonly budgets: Budgets;
 	/**
+	 * What the program that made a tool call calls itself, as the inbox's calls are told it: by what the
+	 * call says of its client, or by its request's user-agent where the edge knows that one. It is the
+	 * program's own word, as it came: nothing checks it, its length or its characters, so it decides
+	 * nothing, and a part that keeps or shows it holds it to a rule of its own.
+	 */
+	readonly client: (context: ServerContext) => string | undefined;
+	/**
 	 * Answers a call that failed as the inbox's are: logged once under the request's id, and thrown
 	 * as the refusal an agent reads, what a setting or a core being updated means, or else only an
 	 * incident to quote, never what failed.

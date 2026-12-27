@@ -9,6 +9,9 @@
 - **A mount may say more about whom it serves.** `Mount.offers` lists its tools and skills to some of those it
   serves alone, `Mount.unserved` answers those it doesn't with a 404 in its own words, and `Mount.cors` names
   headers a browser may send or read that the edge doesn't write itself.
+- **A mount is told which program calls its tools.** `MountRequest.client` answers what the program calls
+  itself, such as `claude-code 2.1.0`, as the inbox's own tools are told it, or nothing where it doesn't say. It
+  is the program's own word: nothing checks it, its length or its characters.
 - **A login's token may be good for one mount alone,** for one device of a person's. `jwtGate` takes
   `mountAudiences`, the audiences whose tokens are for one mount alone, each with the mount's name, and
   `deviceClaim`, which names the claim that says which device it is. Such a token is let in only as DPoP and only at that mount's paths; the inbox's API, its event

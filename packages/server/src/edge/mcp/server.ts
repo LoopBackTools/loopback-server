@@ -374,6 +374,10 @@ const clientOf = (context: ServerContext): string | undefined => {
 		: `${parsed.data.name} ${parsed.data.version}`;
 };
 
+/** The program that made a tool call, as the call says it, or its request's user-agent (`namedBy`). */
+const programOf = (userAgent: string | undefined, context: ServerContext): string | undefined =>
+	clientOf(context) ?? namedBy(userAgent);
+
 /**
  * The wait one tool call hands its core (`waitOn`), any part's: for the plan's wait, while the
  * caller's credential lasts, hearing the caller go from the request's signal and the SDK's end of
@@ -397,7 +401,7 @@ const toolWait = (
  */
 const agentOf = (request: McpRequest, context: ServerContext): AgentCaller => {
 	const { call, core, handed, session } = request;
-	const client = clientOf(context) ?? namedBy(request.userAgent);
+	const client = programOf(request.userAgent, context);
 
 	const reached: Pick<
 		AgentCaller,
@@ -812,10 +816,15 @@ export interface McpMounts {
 
 /**
  * What the edge hands each part of its server for one request, the inbox's own tools as each mount's
- * (`MountRequest`): the request's id, signals and credential's end, the deployment's budgets, and the
- * waits and failures every tool call is served with (`./tools.ts`).
+ * (`MountRequest`): the request's id, signals and credential's end, the deployment's budgets, what a
+ * call's program calls itself, and the waits and failures every tool call is served with (`./tools.ts`).
  */
-const handedFor = (call: McpCall, budgets: Budgets, streamEnded: AbortSignal): MountRequest => {
+const handedFor = (
+	call: McpCall,
+	budgets: Budgets,
+	streamEnded: AbortSignal,
+	userAgent: string | undefined,
+): MountRequest => {
 	const { requestId, signal, expiresAt } = call;
 	const held = { signal, budgets, expiresAt };
 
@@ -825,6 +834,7 @@ const handedFor = (call: McpCall, budgets: Budgets, streamEnded: AbortSignal): M
 		streamEnded,
 		expiresAt,
 		budgets,
+		client: (context) => programOf(userAgent, context),
 		failed: failedFor(requestId),
 		wait: (context, progress) => toolWait(held, context, progress),
 		check: () => checkOn(held, [{ signal: streamEnded, means: "stream" }]),
@@ -930,15 +940,17 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 		const outlet = outletOf();
 		const session = sessionOf(request);
 
+		const userAgent = request.headers.get("user-agent") ?? undefined;
+
 		const served: McpRequest = {
 			call,
 			core: coreOnFirstUse(() => call.core(call.access.workspace)),
 			refused,
 			session,
 			skills: await mounts.skills(parts.map(({ mount }) => mount)),
-			userAgent: request.headers.get("user-agent") ?? undefined,
+			userAgent,
 			outlet,
-			handed: handedFor(call, budgets, ended.signal),
+			handed: handedFor(call, budgets, ended.signal, userAgent),
 			parts,
 		};
 

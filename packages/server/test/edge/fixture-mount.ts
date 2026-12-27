@@ -45,6 +45,8 @@ export interface FixtureAnswer {
 	/** How long one check of a task is held (`MountRequest.check`). */
 	readonly holdMs: number;
 	readonly expiresAt: number | null;
+	/** What the program that called it calls itself (`MountRequest.client`). */
+	readonly client: string | null;
 }
 
 /** A new task id of the fixture part's: its name, a dot, and a UUID. */
@@ -121,6 +123,7 @@ export const fixturePart = () => {
 						keepAliveMs: wait.keepAliveMs,
 						holdMs: request.check().budgetMs,
 						expiresAt: Number.isFinite(request.expiresAt) ? request.expiresAt : null,
+						client: request.client(context) ?? null,
 					};
 
 					return { content: [{ type: "text", text: JSON.stringify(answer) }] };

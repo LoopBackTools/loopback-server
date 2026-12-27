@@ -995,7 +995,8 @@ A mount's part is served on the edge's one `/mcp`, beside the inbox's tools, to 
 serves and offers it: one connection serves them all. For each request, the edge builds its server as ever, with
 the inbox's tools, and then hands each served mount's part, in the deployment's order, the request
 as a `MountRequest`: its id, its signal and its response stream's end, when the caller's credential
-runs out, the deployment's budgets, `failed`, which answers a call that failed as the inbox's are,
+runs out, the deployment's budgets, `client`, what the program that makes a tool call calls itself,
+which nothing checks, `failed`, which answers a call that failed as the inbox's are,
 and `wait` and `check`, the waits a tool call and a task's check hand a core, as the inbox's are
 handed theirs. The part makes its task store from it
 (`store(request)`), and registers its tools on the server (`register(server, tasks, request)`),
