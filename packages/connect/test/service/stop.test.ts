@@ -299,8 +299,8 @@ describe("an account that we stopped", () => {
 		const shown = async () => (await ada.devices()).devices.find(({ id }) => id === device.id)?.mac;
 		await ada.stop();
 		await ada.lift();
-		expect((await mac.call("POST", "/tunnel")).status).toBe(202);
-		const { address }: Tunnel = await (await mac.call("GET", "/tunnel")).json();
+		const { address } = (await tunnelUp(mac)).tunnel;
+		expect(address).toEqual(expect.any(String));
 		expect(address).not.toBe(tunnel.address);
 
 		// The Mac hasn't stored its new address yet.

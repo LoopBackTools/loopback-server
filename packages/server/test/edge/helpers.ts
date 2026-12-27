@@ -118,9 +118,9 @@ export const MAX_LIFETIME_SECONDS = 300;
  * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
  * signer for `sub` in `workspace`, as the person unless its claims say otherwise: a token is a
  * person's only when its `kind` claim says so, and an agent's otherwise. Its `role` claim is the
- * person's role in the workspace alone, `member` when absent. A token runs out in five minutes, the
- * most the gate takes (`MAX_LIFETIME_SECONDS`), unless `expires` says otherwise, and `null` signs
- * one with no `exp`. Any other port it is given replaces the test Worker's, and the gate takes the
+ * person's role in the workspace alone, `member` when absent. A token lives five minutes, the most
+ * the gate takes (`MAX_LIFETIME_SECONDS`), unless `lives` says how many seconds, and `null` signs one
+ * with no `exp`. Any other port it is given replaces the test Worker's, and the gate takes the
  * most age of a sign-in it is given (`maxAuthAgeSeconds`), and asks for none without it. It reads
  * a token's client as a website's where it is given how (`website`), and none as one without. It
  * serves the mounts it is given, none unless told.
@@ -154,16 +154,22 @@ export const jwtDeployment = async (
 	const token = (
 		claims: JWTPayload = {},
 		subject = "person-1",
-		expires: string | number | null = "5m",
+		lives: number | null = MAX_LIFETIME_SECONDS,
 	) => {
+		// Both its ends from one reading of the clock: from two, the second can turn in between, and the
+		// token would live a second longer than the gate takes.
+		const issued = Math.floor(Date.now() / 1000);
+
 		const signed = new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)
 			.setSubject(subject)
-			.setIssuedAt();
+			.setIssuedAt(issued);
 
-		return (expires === null ? signed : signed.setExpirationTime(expires)).sign(login.privateKey);
+		return (lives === null ? signed : signed.setExpirationTime(issued + lives)).sign(
+			login.privateKey,
+		);
 	};
 
 	return { edge, token };

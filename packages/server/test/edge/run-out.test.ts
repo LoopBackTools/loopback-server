@@ -1006,7 +1006,7 @@ describe("a socket open as the credential it was opened with runs out", () => {
 	it("is closed by a token's own end, behind the gate that takes a login's tokens, as a fresh feed is refused", async () => {
 		const { space, caller } = workspace();
 		const { edge, token } = await jwtDeployment();
-		const person = await token({ workspace: space, kind: "person" }, "ada", "4s");
+		const person = await token({ workspace: space, kind: "person" }, "ada", 4);
 
 		const open = () =>
 			fetchEdge(

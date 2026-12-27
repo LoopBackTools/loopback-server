@@ -64,7 +64,9 @@ const SIGNED_IN_AFTER = "The token says its person signed in after it was issued
 
 /**
  * A token from the login, for `sub` in `workspace`, with any claim or header overridden: issued now
- * unless `issued` names another moment, in seconds, or `null` for no `iat`.
+ * unless `issued` names another moment, in seconds, or `null` for no `iat`, and good for five minutes
+ * from now unless `expires` names another moment. Both come from one reading of the clock: from two,
+ * the second can turn in between, and the token would live a second longer than a gate may take.
  */
 const token = (
 	claims: JWTPayload = {},
@@ -72,14 +74,16 @@ const token = (
 		key = login.privateKey,
 		issuer = ISSUER,
 		audience = AUDIENCE,
-		expires = "5m",
+		now = Math.floor(Date.now() / 1000),
+		expires = now + 300,
 		subject = "person-1",
-		issued,
+		issued = now,
 	}: {
 		key?: CryptoKey;
 		issuer?: string;
 		audience?: string;
-		expires?: string | number | null;
+		now?: number;
+		expires?: number | null;
 		subject?: string | null;
 		issued?: number | null;
 	} = {},

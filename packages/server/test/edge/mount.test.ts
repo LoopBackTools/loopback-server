@@ -1264,8 +1264,10 @@ const onlyDeployment = async (mounts: ReadonlyArray<Mount<Env>>, deviceClaim?: s
 		audience: string | Array<string>,
 		jkt?: string,
 		claims: Readonly<JWTPayload> = {},
-	) =>
-		new SignJWT({
+	) => {
+		const issued = Math.floor(Date.now() / 1000);
+
+		return new SignJWT({
 			workspace: "acme",
 			name: "Ada",
 			kind: "person",
@@ -1276,9 +1278,10 @@ const onlyDeployment = async (mounts: ReadonlyArray<Mount<Env>>, deviceClaim?: s
 			.setIssuer(ISSUER)
 			.setAudience(audience)
 			.setSubject("person-1")
-			.setIssuedAt()
-			.setExpirationTime("5m")
+			.setIssuedAt(issued)
+			.setExpirationTime(issued + MAX_LIFETIME_SECONDS)
 			.sign(login.privateKey);
+	};
 
 	return { edge, token };
 };
