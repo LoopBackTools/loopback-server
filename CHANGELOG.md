@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.14.5] - DATE
+## [0.14.5] - 2026-12-29
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
 cores' RPC at revision 2. A deployment on 0.14.4 has nothing to set, and its edge serves cores on 0.14.4 as they
