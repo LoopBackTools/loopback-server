@@ -277,7 +277,7 @@ describe("the key a token is checked with", () => {
 		["is a byte long", [{ ...login.jwk, pub: base64url.encode(Uint8Array.of(...key, 0)) }]],
 		[
 			"has a point off its curve",
-			[{ ...login.jwk, pub: base64url.encode(key.with(key.length - 1, 0)) }],
+			[{ ...login.jwk, pub: base64url.encode(key.with(key.length - 1, (key.at(-1) ?? 0) ^ 1)) }],
 		],
 		["is of another `kty`", [{ ...login.jwk, kty: "OKP" }]],
 		["has another `alg`", [{ ...login.jwk, alg: "ML-DSA-87" }]],
