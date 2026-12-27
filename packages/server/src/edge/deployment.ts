@@ -8,7 +8,7 @@ import type { EdgeCall } from "./call.ts";
 import { looking, stillIn } from "./looking.ts";
 import { mcpOf } from "./mcp/server.ts";
 import type { McpMounts } from "./mcp/server.ts";
-import type { Mount, MountOpens, MountServed } from "./mount.ts";
+import type { McpPart, Mount, MountOpens, MountServed } from "./mount.ts";
 import type {
 	Admit,
 	Admitted,
@@ -24,6 +24,7 @@ import type {
 } from "./ports.ts";
 import { revisionCheck } from "./revision.ts";
 import type { RevisionCheck } from "./revision.ts";
+import { logUnhandled } from "./run.ts";
 
 /** What a deployment's calls are made of: the ports a call acts through, and what shapes it. */
 interface Calling {
@@ -76,14 +77,9 @@ export interface Deployment {
 	readonly mcp: ReturnType<typeof mcpOf>;
 	/**
 	 * The edge's mounts, by their names, in the order the deployment gave them: what each serves a
-	 * caller the gate let in, in this environment, or `undefined` for one it serves nothing (`serving`).
+	 * caller the gate let in, in this environment (`serving`).
 	 */
 	readonly mounts: ReadonlyMap<string, Serving>;
-	/**
-	 * Whom each mount that offers its tools and skills to some alone offers them, by its name, read as it
-	 * is first needed and then kept (`Mount.offers`).
-	 */
-	readonly offers: ReadonlyMap<string, () => (admitted: Admitted) => boolean>;
 	/**
 	 * How each mount that opens a browser's socket for a ticket's holder does it in this environment,
 	 * by its name, read as it is first needed and then kept (`Mount.opens`).
@@ -98,7 +94,15 @@ export interface Deployment {
 }
 
 /** What a mount serves a caller the gate let in, for one request, or `undefined` for nothing. */
-type Serving = (admitted: Admitted, scope: RequestScope) => MountServed | undefined;
+interface Serving {
+	/** At its paths. What the mount throws, as it is asked whom it serves, is thrown. */
+	readonly paths: (admitted: Admitted, scope: RequestScope) => Promise<MountServed | undefined>;
+	/**
+	 * On `/mcp`, where it is one of several: nothing for a caller it doesn't offer its part, nor where it
+	 * can't say whom it serves, which is logged, so that the caller still has the rest.
+	 */
+	readonly part: (admitted: Admitted, scope: RequestScope) => Promise<McpPart | undefined>;
+}
 
 /** What `read` gives, read as it is first needed and then kept: one that throws is read again. */
 const once = <A>(read: () => A): (() => A) => {
@@ -116,22 +120,37 @@ const once = <A>(read: () => A): (() => A) => {
  * here, and the mount is handed the caller's call, whose core looks whether they are still let in, as
  * it is reached and at each call to it (`Looking`). It looks first itself, as the edge's own calls do
  * (`callsOf`): who a caller is comes before what they may do, so one whose credential ran out during
- * the request is answered the edge's 401, and the mount is asked nothing.
+ * the request is answered the edge's 401, and the mount is asked nothing. It looks once more when the
+ * mount has said whom it serves, which may have taken it a while.
  */
 const serving = <E extends EdgeEnv>(mount: Mount<E>, env: E, budgets: Budgets): Serving => {
 	const serves = once(() => mount.serves?.(env));
+	const offers = once(() => mount.offers?.(env));
 	const cores = once(() => mount.cores(env));
 
-	return (admitted, scope) => {
+	// Kept for no one: what it answers is of this caller alone. Only `true` lets them in, so neither an
+	// answer nobody waited for nor one of another type does.
+	const isServed = async (admitted: Admitted) => {
+		stillIn(admitted);
+
+		const whom = serves();
+		const is = whom === undefined || (await whom(admitted)) === true;
+
+		stillIn(admitted);
+
+		return is;
+	};
+
+	const isOffered = (admitted: Admitted) => {
+		const whom = offers();
+
+		return whom === undefined || whom(admitted) === true;
+	};
+
+	const served = (admitted: Admitted, scope: RequestScope) => {
 		const look = () => {
 			stillIn(admitted);
 		};
-
-		look();
-
-		if (serves()?.(admitted) === false) {
-			return undefined;
-		}
 
 		let reached: object | undefined;
 
@@ -147,6 +166,24 @@ const serving = <E extends EdgeEnv>(mount: Mount<E>, env: E, budgets: Budgets): 
 				return looking(reached, look);
 			},
 		});
+	};
+
+	return {
+		paths: async (admitted, scope) =>
+			(await isServed(admitted)) ? served(admitted, scope) : undefined,
+		part: async (admitted, scope) => {
+			let is = false;
+
+			try {
+				is = isOffered(admitted) && (await isServed(admitted));
+			} catch (error) {
+				// Who a caller is comes first here too: one whose credential ran out is refused the request.
+				stillIn(admitted);
+				logUnhandled(error, scope.requestId);
+			}
+
+			return is ? served(admitted, scope).mcp : undefined;
+		},
 	};
 };
 
@@ -184,11 +221,6 @@ export const deploymentFrom = <E extends EdgeEnv>(
 		}),
 		mcp: mcpOf(budgets, mcpMounts),
 		mounts: new Map(mounts.map((mount) => [mount.name, serving(mount, env, budgets)])),
-		offers: new Map(
-			mounts.flatMap(({ name, offers }) =>
-				offers === undefined ? [] : [[name, once(() => offers(env))] as const],
-			),
-		),
 		opens: new Map(
 			mounts.flatMap(({ name, opens }) =>
 				opens === undefined ? [] : [[name, once(() => opens(env))] as const],

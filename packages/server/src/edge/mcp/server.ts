@@ -909,7 +909,7 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 		asked: Request,
 		callOf: () => McpCall,
 		refused: Refusal | undefined,
-		partsOf: () => ReadonlyArray<ServedPart>,
+		partsOf: () => Promise<ReadonlyArray<ServedPart>>,
 	): Promise<Response> => {
 		const taken = await takeIn(asked, budgets.bodyMs);
 
@@ -934,7 +934,7 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 			return new Response(null, { status: 202 });
 		}
 
-		const parts = partsOf();
+		const parts = await partsOf();
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		const ended = new AbortController();
 		const outlet = outletOf();

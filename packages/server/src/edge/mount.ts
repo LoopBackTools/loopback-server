@@ -112,8 +112,13 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	 * Whom it serves, as the environment the Worker was handed says, read from it once too: to a caller
 	 * the gate let in and it doesn't serve, its paths are ones no one serves, and none of its tools or
 	 * skills is listed. Without it, it serves everyone the gate lets in.
+	 *
+	 * It is asked once for each request, for its caller, and may answer later, as one that asks a service
+	 * does: the request waits for it. Only `true` serves them. On `/mcp` it is asked only of a caller the
+	 * mount offers its tools and skills (`offers`). What it throws is answered at the mount's paths as what
+	 * a route throws; on `/mcp` it is logged, and the caller is served the rest without the mount's part.
 	 */
-	readonly serves?: (env: E) => (admitted: Admitted) => boolean;
+	readonly serves?: (env: E) => (admitted: Admitted) => boolean | Promise<boolean>;
 	/**
 	 * What a caller it doesn't serve is answered at every one of its paths, where that is to be told from
 	 * a path no one serves: its client may keep what it has then, and wait. It is the same for each of
@@ -123,7 +128,7 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	readonly unserved?: MountUnserved;
 	/**
 	 * Whom it offers its tools and skills on `/mcp`, of those it serves, as the environment the Worker
-	 * was handed says, read from it once too: any other finds them no more than one it doesn't serve
+	 * was handed says, read from it once too, and asked before `serves`, so it answers at once: any other finds them no more than one it doesn't serve
 	 * would, and is served its paths all the same. So a caller may reach what they have yet to begin
 	 * with, and their agents are shown nothing of it before. Without it, whoever it serves is offered them.
 	 */

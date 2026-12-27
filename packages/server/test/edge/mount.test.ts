@@ -46,6 +46,15 @@ const OWNER = { Authorization: `Bearer ${TOKENS.owner.agents}` };
 const listed = (response: Response, header: string) =>
 	(response.headers.get(header) ?? "").split(",").map((name) => name.trim());
 
+/** The fixture mount, failing with `error` as it says whom it serves. */
+const cannotSay = (error: Error) =>
+	fixture(async () => {
+		throw error;
+	});
+
+/** What the owner's agents are answered at the fixture's path, by an edge with `mount`. */
+const askWith = async (mount: Mount<Env>) => fetchEdge(AT, { headers: OWNER }, deploy({}, [mount]));
+
 describe("a mount's paths", () => {
 	it("serves a mount's path to a caller it serves, as the gate let them in", async () => {
 		const { mount, asked } = fixture();
@@ -94,6 +103,89 @@ describe("a mount's paths", () => {
 		expect(await response.json()).toEqual(NO_ROUTE);
 		// It was asked, for the caller the gate let in, and said it serves them nothing.
 		expect(asked.map(({ access }) => access.actor.id)).toEqual(["owner"]);
+	});
+
+	it("waits for a mount that says later whom it serves, asked once for each request, of its own caller alone", async () => {
+		const { mount, asked, calls } = fixture(async ({ access }) => {
+			await scheduler.wait(1);
+
+			return access.actor.id === "owner";
+		});
+
+		const edge = deploy({}, [mount]);
+		const callers = { owner: TOKENS.owner.agents, ada: TOKENS.ada.agents };
+
+		const ask = async (who: keyof typeof callers) =>
+			(await fetchEdge(AT, { headers: { Authorization: `Bearer ${callers[who]}` } }, edge)).status;
+
+		// In both orders on one edge, so no answer about one caller stands for the next.
+		expect(await ask("owner")).toBe(200);
+		expect(await ask("ada")).toBe(404);
+		expect(await ask("owner")).toBe(200);
+		expect(await Promise.all([ask("ada"), ask("owner")])).toEqual([404, 200]);
+		expect(asked).toHaveLength(5);
+		expect(calls.map(({ admitted }) => admitted.access.actor.id)).toEqual([
+			"owner",
+			"owner",
+			"owner",
+		]);
+	});
+
+	it("answers what a mount throws as it says whom it serves as a failure, never as a caller it doesn't serve", async () => {
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const warnings = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+		const died = cannotSay(new Error("The switch can't be read."));
+		const later = cannotSay(new RetryLater("The switch is being read."));
+
+		const failed = await askWith(died.mount);
+		const retried = await askWith(later.mount);
+
+		expect(failed.status).toBe(500);
+		expect(await failed.text()).toContain("Incident");
+		expect(retried.status).toBe(503);
+		expect(await retried.json()).toMatchObject({ code: "core.retry_later" });
+		expect([errors.mock.calls.length, warnings.mock.calls.length]).toEqual([1, 1]);
+		expect([...died.calls, ...later.calls]).toEqual([]);
+		errors.mockRestore();
+		warnings.mockRestore();
+	});
+
+	it("refuses, with the edge's 401, a caller whose credential ran out while the mount was saying whom it serves", async () => {
+		const { mount, asked, calls } = fixture(async ({ expiresAt }) => {
+			while (Date.now() <= expiresAt) {
+				// oxlint-disable-next-line no-await-in-loop -- a wait for a moment on the clock
+				await scheduler.wait(20);
+			}
+
+			return true;
+		});
+
+		const edge = deploy(
+			{
+				gate: () => ({
+					authenticate: () =>
+						Effect.sync(() => ({
+							access: {
+								workspace: "default",
+								space: "default",
+								actor: { id: "owner" },
+								role: "owner" as const,
+								as: "agent" as const,
+							},
+							expiresAt: Date.now() + 300,
+							freshUntil: "unbounded" as const,
+							claims: {},
+						})),
+					authorizationServers: Effect.succeed([]),
+				}),
+			},
+			[mount],
+		);
+
+		expect((await fetchEdge(AT, { headers: OWNER }, edge)).status).toBe(401);
+		expect(asked).toHaveLength(1);
+		expect(calls).toEqual([]);
 	});
 
 	it("answers a caller the mount doesn't serve as the mount says, the same at every path of its", async () => {

@@ -649,15 +649,17 @@ export const appOf = (
 				website: admitted.success.website === true,
 			}),
 			refused,
-			() =>
-				[...deployment.mounts].flatMap(([mount, serve]) => {
-					const served = serve(admitted.success, scopeOf(c));
+			async () => {
+				// All at once, as each may have to ask someone whom it serves.
+				const parts = await Promise.all(
+					[...deployment.mounts].map(async ([mount, { part }]) => ({
+						mount,
+						mcp: await part(admitted.success, scopeOf(c)),
+					})),
+				);
 
-					return served === undefined ||
-						deployment.offers.get(mount)?.()(admitted.success) === false
-						? []
-						: [{ mount, mcp: served.mcp }];
-				}),
+				return parts.flatMap(({ mount, mcp }) => (mcp === undefined ? [] : [{ mount, mcp }]));
+			},
 		);
 	});
 
@@ -703,7 +705,7 @@ export const appOf = (
 			return admitted.failure;
 		}
 
-		const served = c.get("deployment").mounts.get(mount)?.(admitted.success, scopeOf(c));
+		const served = await c.get("deployment").mounts.get(mount)?.paths(admitted.success, scopeOf(c));
 
 		if (served === undefined) {
 			const { code, message } = mounts.get(mount)?.unserved ?? NO_ROUTE;

@@ -974,6 +974,12 @@ A mount may say five things more, each left out by one that has no need of it:
   edge hands on the ticket and a request of its own with the upgrade's headers alone, and answers a ticket it
   can't read as one whose workspace has no core. The mount's core spends the ticket.
 
+**Whom a mount serves may be asked elsewhere,** as of a service that holds a switch, so `serves` may answer
+with a promise. The edge asks once for each request and keeps the answer for no one else. Only `true` lets
+the caller in. On `/mcp` it asks `offers` first, and `serves` only of a caller the mount offers its part. What
+`serves` throws is a failure at the mount's paths, never the answer for a caller it doesn't serve; on `/mcp`
+it is logged, and the caller has every other part.
+
 The edge reads a mount's `cores`, `serves`, `offers` and `opens` from the environment, once each, as a
 request first needs them, and the mount is handed the caller's call alone (`MountCall`), never the environment: who the
 gate let in and until when; the request's id, which a line the mount writes of the request names, as

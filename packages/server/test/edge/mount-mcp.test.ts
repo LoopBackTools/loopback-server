@@ -162,6 +162,90 @@ describe("a mount's tools on the edge's /mcp", () => {
 		expect(await toolsOf(edge, TOKENS.ada.agents)).toEqual(inbox);
 	});
 
+	it("lists and answers the mount's tools and skills only to a caller it says later that it serves, whoever came before", async () => {
+		const skills = {
+			"fixing/SKILL.md": "---\nname: fixing\ndescription: Fix it.\n---\n\nFix it.\n",
+		};
+
+		const { part, heard } = fixturePart();
+
+		const { mount } = fixture(
+			async ({ access }) => {
+				await scheduler.wait(1);
+
+				return access.actor.id === "owner";
+			},
+			undefined,
+			part,
+		);
+
+		const edge = deploy({}, [{ ...mount, skills }]);
+		const inbox = await toolsOf(deploy({}));
+
+		const skillsOf = async (token: string) =>
+			JSON.stringify((await rpc("skills/list", {}, { edge, token })).result);
+
+		for (const [token, isServed] of [
+			[TOKENS.ada.agents, false],
+			[TOKENS.owner.agents, true],
+			[TOKENS.ada.agents, false],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one caller after another, on one edge
+			expect(await toolsOf(edge, token)).toEqual(isServed ? [...inbox, FIXTURE_TOOL] : inbox);
+			// oxlint-disable-next-line no-await-in-loop -- one caller after another, on one edge
+			expect((await skillsOf(token)).includes("fixing")).toBe(isServed);
+		}
+
+		const before = JSON.stringify(heard);
+
+		const { error, result } = await rpc(
+			"tools/call",
+			{ name: FIXTURE_TOOL, arguments: {} },
+			{ edge, token: TOKENS.ada.agents },
+		);
+
+		expect(error !== undefined || result?.["isError"] === true).toBe(true);
+		expect(JSON.stringify(heard)).toBe(before);
+	});
+
+	it("asks whom the mount serves only of a caller it offers its tools, and once for a request", async () => {
+		const { part } = fixturePart();
+		const { mount, asked } = fixture(async () => true, undefined, part);
+
+		const edge = deploy({}, [
+			{
+				...mount,
+				offers:
+					() =>
+					({ access }) =>
+						access.actor.id === "owner",
+			},
+		]);
+
+		await toolsOf(edge, TOKENS.ada.agents);
+		expect(asked).toEqual([]);
+		await toolsOf(edge, TOKENS.owner.agents);
+		expect(asked.map(({ access }) => access.actor.id)).toEqual(["owner"]);
+	});
+
+	it("leaves out the part of a mount that can't say whom it serves, logged once, and serves the rest", async () => {
+		const inbox = await toolsOf(deploy({}));
+		const { part } = fixturePart();
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		const { mount } = fixture(
+			async () => {
+				throw new Error("The switch can't be read.");
+			},
+			undefined,
+			part,
+		);
+
+		expect(await toolsOf(deploy({}, [mount]))).toEqual(inbox);
+		expect(lines(errors)).toHaveLength(1);
+		errors.mockRestore();
+	});
+
 	it("lists none of the mount's tools or skills to a caller it serves and doesn't offer them, whose paths it goes on serving", async () => {
 		const skills = {
 			"fixing/SKILL.md": "---\nname: fixing\ndescription: Fix it.\n---\n\nFix it.\n",

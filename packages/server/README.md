@@ -177,7 +177,7 @@ every answer to them names, which the edge's CORS lets the inbox's origin send a
 its part serves, each declared by one mount, `cores(env)`, how its cores are read from the
 environment, `serves(env)`, whom of the callers the gate let in it serves, everyone without it, and
 `serve(call)`, what it serves one of them with. A caller it doesn't serve is answered 404 on its
-paths. The edge reads `cores` and `serves` from the environment, and hands the mount the caller's call
+paths. `serves` may answer with a promise, and the request waits for it. The edge reads `cores` and `serves` from the environment, and hands the mount the caller's call
 alone (`MountCall`): who they are and until when, the request's id, which its lines name, `waitUntil`,
 the deployment's budgets, and `core()`, the core of their workspace:
 

@@ -223,7 +223,7 @@ const answered = async (
  * `asked`, in order, and each call it was handed in `calls`.
  */
 export const fixture = (
-	serves: (admitted: Admitted) => boolean = () => true,
+	serves: (admitted: Admitted) => boolean | Promise<boolean> = () => true,
 	answer: (request: Request, call: MountCall<FixtureCore>) => Promise<Response> = answered,
 	mcp: McpPart = NO_MCP,
 	cores: (env: Env) => MountCores<FixtureCore> = () => () => fixtureCore(),
