@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [0.14.5] - DATE
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.14.4 has nothing to set, and its edge serves cores on 0.14.4 as they
+are.
 
 - **A mount may take a body as it comes, and open a browser's socket.** With `Mount.streams` the edge hands it
   the requests it names unread, once the gate let the caller in, and the mount holds their bodies to its own
@@ -16,9 +20,9 @@
   is the program's own word: nothing checks it, its length or its characters.
 - **A login's token may be good for one mount alone,** for one device of a person's. `jwtGate` takes
   `mountAudiences`, the audiences whose tokens are for one mount alone, each with the mount's name, and
-  `deviceClaim`, which names the claim that says which device it is. Such a token is let in only as DPoP and only at that mount's paths; the inbox's API, its event
-  socket and `/mcp` refuse it. `Admitted` says both, as `only` and `device`. Without the options every token is
-  read as before.
+  `deviceClaim`, which names the claim that says which device it is. Such a token is let in only as DPoP and
+  only at that mount's paths; the inbox's API, its event socket and `/mcp` refuse it. `Admitted` says both, as
+  `only` and `device`. Without the options every token is read as before.
 
 ## [0.14.4] - 2026-12-28
 
