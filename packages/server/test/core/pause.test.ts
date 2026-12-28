@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
 import { unpausedAfter, unpausedBefore } from "../../src/core/domain/pause.ts";
 import { CallFailed, CODE_TEXT } from "../../src/log/service.ts";
-import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc/index.ts";
+import type { AskOutcome, Caller, Pause, PauseWord, Wait } from "../../src/rpc/index.ts";
 import { ok } from "./answered.ts";
 import { core, hookedCore, rawCore } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -938,6 +938,48 @@ describe("a deployment that hears the pauses its core takes", () => {
 			error: { code: "StoreUnreachable" },
 		});
 		expect(await core().pausedNow(caller)).toEqual(pausedUntil(start + HOUR));
+	});
+
+	it("hears a word on a kind of work beside those on people, which the inbox passes over", async () => {
+		const { caller, start } = fresh();
+		const heard: Array<object> = [];
+
+		hearPauses(caller.space, (words, revision) =>
+			Effect.sync(() => {
+				heard.push({ words, revision });
+			}),
+		);
+
+		const stop: PauseWord = {
+			stops: "adding",
+			pause: { until: null, status: 402, code: "plan.subscribe", message: SAID },
+		};
+
+		const both = [stop, ...ownerPaused(start + HOUR)];
+		const taken = { rpc: 2, ok: true, data: { older: [] } };
+
+		// Alone it is no word on anybody, and with one it takes nothing from it.
+		expect(await hookedCore().pause(caller.space, [stop], 6, 2)).toEqual(taken);
+		expect(await core().pausedNow(caller)).toBeNull();
+		expect(await hookedCore().pause(caller.space, both, 7, 2)).toEqual(taken);
+		expect(await core().pausedNow(caller)).toEqual(pausedUntil(start + HOUR));
+
+		expect(heard).toEqual([
+			{ words: [stop], revision: 6 },
+			{ words: both, revision: 7 },
+		]);
+	});
+
+	it("refuse a word on neither a person nor a kind of work, and take none of those beside it", async () => {
+		const { caller, start } = fresh();
+		// SAFETY: a host in plain JavaScript may misspell a word's key, which no type of ours stops.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- what the test is of is a word the type refuses
+		const misspelt = { persons: "ada", pause: null } as unknown as PauseWord;
+
+		await expect(
+			core().pause(caller.space, [misspelt, ...ownerPaused(start + HOUR)], 6),
+		).rejects.toMatchObject({ call: "pause" });
+		expect(await core().pausedNow(caller)).toBeNull();
 	});
 
 	it("changes nothing of what pause answers, nor does a core with no hook", async () => {

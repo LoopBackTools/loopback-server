@@ -487,8 +487,11 @@ carry on.
   other for a post.
 - A pause whose end has passed refuses no one. Only a person's removal or the workspace's erasure deletes a
   word.
+- A host may also stop one kind of work for everyone in a workspace, with a word that names it (`stops`)
+  instead of a person. Messages has no such kind, and passes the word over, as the inbox does.
 - A deployment that runs both cores passes the inbox's pauses on from the server's `corePauseHook`, which
-  hears each one after the server's stores took it.
+  hears each one after the server's stores took it. It passes a person's removal on the same way, from
+  `coreRemovalHook`, by the same number, so one call to the core removes them from both.
 
 ### Following a board over MCP Events
 

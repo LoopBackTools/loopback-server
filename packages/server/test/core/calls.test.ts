@@ -561,6 +561,16 @@ const CASES: Cases = {
 			},
 		},
 	],
+	groupsOf: [
+		{
+			of: "of someone in a group",
+			given: async (space) => {
+				await sharedByBen(space);
+
+				return () => core().groupsOf(space, "ada");
+			},
+		},
+	],
 	pausedNow: [
 		{
 			of: "of someone paused",

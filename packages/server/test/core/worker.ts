@@ -11,6 +11,7 @@ import {
 	AttentionUnavailable,
 	Core as CoreBase,
 	corePauseHook,
+	coreRemovalHook,
 	Person as CorePerson,
 	Room as CoreRoom,
 	withPorts,
@@ -28,9 +29,9 @@ import { encodeExit } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope, ExitJson, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
-import type { PauseWord } from "../../src/rpc/index.ts";
+import type { PauseWord, Removal } from "../../src/rpc/index.ts";
 import { heldClock, isHeld, storeClock, until } from "./clock.ts";
-import { pausesHeard } from "./heard.ts";
+import { pausesHeard, removalHeard } from "./heard.ts";
 import { images } from "./images.ts";
 import { roomSocketNow } from "./room-clock.ts";
 import { Meter } from "./meter.ts";
@@ -682,7 +683,8 @@ export class UnboundCore extends Core {
 /**
  * A core whose deployment hears each of the host's words on people once the core took them
  * (`corePauseHook`), as a host whose cores serve Messages says them to Messages: a test says what it
- * does with them for its own workspace (`hearPauses`).
+ * does with them for its own workspace (`hearPauses`). And one that removes a person from what it serves
+ * beside the inbox too (`coreRemovalHook`, `hearRemovals`).
  */
 export class HookedCore extends Core {
 	protected override [corePauseHook](
@@ -691,6 +693,14 @@ export class HookedCore extends Core {
 		revision: number,
 	) {
 		return pausesHeard(space, said, revision);
+	}
+
+	protected override [coreRemovalHook](
+		space: string,
+		person: string,
+		removal: Removal | undefined,
+	) {
+		return removalHeard(space, person, removal);
 	}
 }
 

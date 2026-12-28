@@ -1,3 +1,4 @@
+import type { Schema } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { EDGE } from "../log/server.ts";
 import { buildOf } from "../restart.ts";
@@ -6,6 +7,7 @@ import type { Caller } from "../rpc/types.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import { looking, stillIn } from "./looking.ts";
+import { needs } from "./mcp/needs.ts";
 import { mcpOf } from "./mcp/server.ts";
 import type { McpMounts } from "./mcp/server.ts";
 import type { McpPart, Mount, MountOpens, MountServed } from "./mount.ts";
@@ -98,10 +100,15 @@ interface Serving {
 	/** At its paths. What the mount throws, as it is asked whom it serves, is thrown. */
 	readonly paths: (admitted: Admitted, scope: RequestScope) => Promise<MountServed | undefined>;
 	/**
-	 * On `/mcp`, where it is one of several: nothing for a caller it doesn't offer its part, nor where it
-	 * can't say whom it serves, which is logged, so that the caller still has the rest.
+	 * On `/mcp`, where it is one of several: nothing for a request whose `body` doesn't need its part
+	 * (`needs`), which then isn't held up by whom it serves, nor for a caller it doesn't offer its part, nor
+	 * where it can't say whom it serves, which is logged, so that the caller still has the rest.
 	 */
-	readonly part: (admitted: Admitted, scope: RequestScope) => Promise<McpPart | undefined>;
+	readonly part: (
+		admitted: Admitted,
+		scope: RequestScope,
+		body: Schema.Json | undefined,
+	) => Promise<McpPart | undefined>;
 }
 
 /** What `read` gives, read as it is first needed and then kept: one that throws is read again. */
@@ -123,7 +130,12 @@ const once = <A>(read: () => A): (() => A) => {
  * the request is answered the edge's 401, and the mount is asked nothing. It looks once more when the
  * mount has said whom it serves, which may have taken it a while.
  */
-const serving = <E extends EdgeEnv>(mount: Mount<E>, env: E, budgets: Budgets): Serving => {
+const serving = <E extends EdgeEnv>(
+	mount: Mount<E>,
+	env: E,
+	budgets: Budgets,
+	people: People,
+): Serving => {
 	const serves = once(() => mount.serves?.(env));
 	const offers = once(() => mount.offers?.(env));
 	const cores = once(() => mount.cores(env));
@@ -165,13 +177,19 @@ const serving = <E extends EdgeEnv>(mount: Mount<E>, env: E, budgets: Budgets): 
 
 				return looking(reached, look);
 			},
+			people: looking(people, look),
 		});
 	};
 
 	return {
 		paths: async (admitted, scope) =>
 			(await isServed(admitted)) ? served(admitted, scope) : undefined,
-		part: async (admitted, scope) => {
+		part: async (admitted, scope, body) => {
+			// Whose a task is, a part says by the task's id alone.
+			if (!needs(body, mount, (taskId) => served(admitted, scope).mcp.owns(taskId))) {
+				return undefined;
+			}
+
 			let is = false;
 
 			try {
@@ -202,6 +220,7 @@ export const deploymentFrom = <E extends EdgeEnv>(
 	const cores = ports.cores(env);
 	const budgets = ports.budgets(env);
 	const inbox = ports.inbox(env);
+	const people = ports.people(env);
 	const build = buildOf(env);
 
 	return {
@@ -213,14 +232,14 @@ export const deploymentFrom = <E extends EdgeEnv>(
 			cores,
 			budgets,
 			inbox,
-			people: ports.people(env),
+			people,
 			meter: ports.meter?.(env),
 			feedback: ports.feedback?.(env),
 			checkRevision: revisionCheck(),
 			build,
 		}),
 		mcp: mcpOf(budgets, mcpMounts),
-		mounts: new Map(mounts.map((mount) => [mount.name, serving(mount, env, budgets)])),
+		mounts: new Map(mounts.map((mount) => [mount.name, serving(mount, env, budgets, people)])),
 		opens: new Map(
 			mounts.flatMap(({ name, opens }) =>
 				opens === undefined ? [] : [[name, once(() => opens(env))] as const],

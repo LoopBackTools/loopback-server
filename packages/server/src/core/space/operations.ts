@@ -52,7 +52,7 @@ import {
 import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
 import type { OpenMode, PollIntervals } from "../../rpc/types.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
-import type { Pause, PauseWord } from "../domain/pause.ts";
+import type { Pause, PersonPause } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, permissionsOn, Reader, StoreOwner } from "../domain/reader.ts";
 import {
@@ -80,7 +80,7 @@ import {
 } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { attentionDue } from "./attention.ts";
-import { PeopleStore } from "./groups-store.ts";
+import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { tellOwn, tellShared } from "./paused-feed.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { movable, PauseStore, PauseWords } from "./pauses.ts";
@@ -817,7 +817,7 @@ export const setPause = Effect.fn("Space.setPause")(function* (
  * nor once the workspace's erasure has begun. Safe to run again.
  */
 export const setPauses = Effect.fn("Space.setPauses")(function* (
-	said: ReadonlyArray<PauseWord>,
+	said: ReadonlyArray<PersonPause>,
 	revision: number,
 ) {
 	const people = yield* PeopleStore;
@@ -1431,6 +1431,11 @@ export const holds = Effect.fn("Space.holds")(function* (person: string) {
 	const registry = yield* PeopleStore;
 
 	return !(yield* registry.erasing) && (yield* registry.has(person));
+});
+
+/** The groups the person is in here, by their ids (`CoreCalls.groupsOf`). */
+export const groupsOf = Effect.fn("Space.groupsOf")(function* (person: string) {
+	return yield* (yield* GroupStore).groupsOf(person);
 });
 
 /**

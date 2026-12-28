@@ -61,6 +61,7 @@ export const HOST_ARITY = {
 	removePerson: 3,
 	pause: 3,
 	attention: 2,
+	groupsOf: 2,
 	ready: 1,
 	edgeBuild: 2,
 	setPicture: 5,

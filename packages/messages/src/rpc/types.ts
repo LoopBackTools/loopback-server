@@ -1,4 +1,4 @@
-import type { Answer, Pause, PauseWord, Removal } from "@loopbacktools/server/rpc";
+import type { Answer, Pause, PauseWord, PersonPause, Removal } from "@loopbacktools/server/rpc";
 import { Option, Result, Schema } from "effect";
 import type {
 	ClaimInput,
@@ -93,10 +93,11 @@ export const Beside = Schema.Struct({
 export type ToldAnswer<Body> = (Answer<200, Body> & typeof Beside.Type) | Refused;
 
 /**
- * A person's pause and a host's word on one person, the server's own types, as one host says both
- * products the same word (`corePauseHook` in `@loopbacktools/server/core`).
+ * A person's pause and a host's words, the server's own types, as one host says every product the same
+ * words (`corePauseHook` in `@loopbacktools/server/core`). Messages reads those on people, and passes one
+ * on a kind of work over, as it has none.
  */
-export type { Pause, PauseWord };
+export type { Pause, PauseWord, PersonPause };
 
 /** The fields of `Said`, each read by a schema of its own type: one missing or over is refused. */
 type FieldsOf<Said> = { readonly [Field in keyof Required<Said>]: Schema.Codec<Said[Field]> };
@@ -120,7 +121,7 @@ const PauseRead = Schema.Struct({
 export const PauseWordRead = Schema.Struct({
 	person: Schema.String,
 	pause: Schema.NullOr(PauseRead),
-} satisfies FieldsOf<PauseWord>);
+} satisfies FieldsOf<PersonPause>);
 
 /**
  * Messages' core as its callers read it, through its adapter (`messagesCalls`) over a service binding
@@ -243,7 +244,8 @@ export interface MessagesCoreCalls {
 	 * revision `revision`, which rises with each change the host makes. A paused person's agents open no
 	 * new thread on any board, and are refused with the pause's own code and words; everything else on a
 	 * board carries on. An earlier revision never lands over a later, and the same one again changes
-	 * nothing, so a call that failed is made again as it was.
+	 * nothing, so a call that failed is made again as it was. A word on a kind of work is passed over, as
+	 * the server's core passes it over: Messages has none to stop.
 	 */
 	pause(space: string, said: ReadonlyArray<PauseWord>, revision: number): Promise<void>;
 	/**
@@ -501,6 +503,9 @@ export { DEPARTURES, type Departed } from "@loopbacktools/server/rpc";
  * Which removal of a person a host's call is, and how a core reads it: the server's own, so a host names
  * one removal to both products in the same words.
  */
+/** The words of a host on people among all it says. */
+export { onPeople } from "@loopbacktools/server/rpc";
+
 export { type Removal, removalBug, removalNamed } from "@loopbacktools/server/rpc";
 
 /**

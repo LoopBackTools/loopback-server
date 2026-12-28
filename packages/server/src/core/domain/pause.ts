@@ -26,12 +26,12 @@ export const Pause = Schema.Struct({
 export type Pause = typeof Pause.Type;
 
 /** A host's word on one person's asks: paused, or, with no pause, carrying on. */
-export const PauseWord = Schema.Struct({
+export const PersonPause = Schema.Struct({
 	person: Schema.String,
 	pause: Schema.NullOr(Pause),
 });
 
-export type PauseWord = typeof PauseWord.Type;
+export type PersonPause = typeof PersonPause.Type;
 
 /** The last word on one person, with the revision it was said at, as their store takes it. */
 export interface KeptWord {

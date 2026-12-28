@@ -649,12 +649,12 @@ export const appOf = (
 				website: admitted.success.website === true,
 			}),
 			refused,
-			async () => {
+			async (body) => {
 				// All at once, as each may have to ask someone whom it serves.
 				const parts = await Promise.all(
 					[...deployment.mounts].map(async ([mount, { part }]) => ({
 						mount,
-						mcp: await part(admitted.success, scopeOf(c)),
+						mcp: await part(admitted.success, scopeOf(c), body),
 					})),
 				);
 

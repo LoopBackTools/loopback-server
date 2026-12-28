@@ -40,6 +40,9 @@ declare const handed: Parameters<Mount<Env, CoreCalls>["serve"]>;
 // @ts-expect-error So does a mount's core.
 const unlookedMount: MountCall<CoreCalls> = { ...mounted, core: async () => core };
 
+// @ts-expect-error And so do its people.
+const unlookedMountPeople: MountCall<CoreCalls> = { ...mounted, people: NO_PEOPLE };
+
 // @ts-expect-error Each way through one is a method of it, which looks: a thing it held wouldn't.
 declare const holding: MountCall<{ readonly files: R2Bucket }>;
 
@@ -51,10 +54,11 @@ const everything = {
 	admitted: true,
 	budgets: true,
 	core: true,
+	people: true,
 	requestId: true,
 	waitUntil: true,
 } satisfies { readonly [Member in keyof (typeof handed)[0]]: true };
 
 void [unlookedCore, unlookedPeople, unlookedFeedback, unlookedInbox, raw, link];
 
-void [unlookedMount, holding, alone, everything];
+void [unlookedMount, unlookedMountPeople, holding, alone, everything];

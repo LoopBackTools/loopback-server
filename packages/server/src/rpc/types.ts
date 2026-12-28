@@ -506,10 +506,42 @@ export interface Pause {
 }
 
 /** A host's word on one person's asks: paused, or, with no pause, carrying on. */
-export interface PauseWord {
+export interface PersonPause {
 	readonly person: string;
 	readonly pause: Pause | null;
 }
+
+/**
+ * One kind of work a host stops for everyone in a workspace, and what whoever asks for it is answered:
+ * as a `Pause`, but that it may have no end of its own.
+ */
+export interface Stop {
+	/** When the stop ends by itself, in ms since the epoch; `null` where only the host's word ends it. */
+	readonly until: number | null;
+	readonly status: number;
+	readonly code: string;
+	readonly message: string;
+}
+
+/**
+ * A host's word on one kind of work in a workspace, whoever does it: stopped, or, with no stop,
+ * carrying on. `stops` names the kind as the product that does the work names it, which is the only
+ * one that reads it: the inbox has none, and passes each over.
+ */
+export interface WorkStop {
+	readonly stops: string;
+	readonly pause: Stop | null;
+}
+
+/** A host's word (`CoreCalls.pause`): on one person, or on one kind of work. */
+export type PauseWord = PersonPause | WorkStop;
+
+/**
+ * The host's words on people among `said`, which are all that a product with no kind of work to stop reads.
+ * One that is on neither stays among them, for the store that takes them to refuse.
+ */
+export const onPeople = (said: ReadonlyArray<PauseWord>): ReadonlyArray<PersonPause> =>
+	said.filter((word): word is PersonPause => !("stops" in word));
 
 /** What a host's words came to (`CoreCalls.pause`): the people whose last word is later than them. */
 export interface PausesTaken {
@@ -1014,6 +1046,9 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * With the attention port given, the person's store hands the port its
 	 * hints before it goes, best effort, as an erase's stores do: the removal never fails or stops
 	 * for the port, and waits on it at most about 11 s.
+	 *
+	 * A deployment whose cores serve more than the inbox removes the person from the rest inside the same
+	 * call (`coreRemovalHook` in `@loopbacktools/server/core`), so it answers once every product has.
 	 */
 	removePerson(space: string, person: string, removal?: Removal): Promise<void>;
 	/**
@@ -1022,7 +1057,9 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * raises with each reading. The space keeps each as the last on its person, unless it has kept one
 	 * of a later revision, so a host may send its words late, twice or out of order; it answers whose
 	 * were older. Someone whose store hasn't been made is told as it is. It fails when a store can't be
-	 * told, once every other has been: send the same words again.
+	 * told, once every other has been: send the same words again. A word on a kind of work (`WorkStop`)
+	 * is for a product beside the inbox, which hears it from the deployment's core (`corePauseHook` in
+	 * `@loopbacktools/server/core`): the inbox passes it over.
 	 *
 	 * A pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
 	 * shares are refused with 403 `ask.paused`, and so are those of whoever their asks are shared with,
@@ -1046,6 +1083,13 @@ export interface CoreCalls extends InboxOperations, AgentOperations {
 	 * reads fails, rather than answer without that store's asks. Safe to call again.
 	 */
 	attention(space: string, person: string): Promise<YourTurn>;
+	/**
+	 * The groups a person is in in a space, by their ids, in order: for a product beside the inbox that
+	 * shares what it holds with groups too, and asks what its caller may do. Someone in none, or whom the
+	 * space doesn't know, has none; and one being removed is in none once their removal took them out. It
+	 * reads the space's own store alone, and makes no person's.
+	 */
+	groupsOf(space: string, person: string): Promise<ReadonlyArray<string>>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
 	/**
@@ -1219,6 +1263,7 @@ export const CORE_CALLS = [
 	"removePerson",
 	"pause",
 	"attention",
+	"groupsOf",
 	"revision",
 	"ready",
 	"edgeBuild",
@@ -1283,6 +1328,7 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreCalls> = new Set<keyof Core
 	"removePerson",
 	"pause",
 	"attention",
+	"groupsOf",
 	"revision",
 	"ready",
 	"edgeBuild",
@@ -1312,6 +1358,7 @@ export const HOST_CALLS = [
 	"removePerson",
 	"pause",
 	"attention",
+	"groupsOf",
 	"ready",
 	"edgeBuild",
 	"setPicture",

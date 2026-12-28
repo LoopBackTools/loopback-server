@@ -228,6 +228,76 @@ describe("a mount's tools on the edge's /mcp", () => {
 		expect(asked.map(({ access }) => access.actor.id)).toEqual(["owner"]);
 	});
 
+	it("asks no mount for a call of the inbox's tools or of another mount's, so one that never answers holds up neither", async () => {
+		const { part } = fixturePart();
+		const other = fixture(undefined, undefined, part);
+
+		// One whose switch never answers, with a tool and a skill of its own.
+		const silent = fixture(async () => await new Promise<boolean>(() => {}));
+
+		const edge = deploy({}, [
+			other.mount,
+			{
+				...silent.mount,
+				name: "silent",
+				paths: ["/silent/*"],
+				headers: {},
+				tools: ["silent_tool"],
+				skills: { "silent/SKILL.md": "---\nname: silent\ndescription: Wait.\n---\n\nWait.\n" },
+			},
+		]);
+
+		const called = await callTool("search_asks", {}, { edge });
+		expect(called.error).toBeUndefined();
+		expect(called.result?.["isError"] ?? false).toBe(false);
+
+		const { result } = await rpc(
+			"tools/call",
+			{ name: FIXTURE_TOOL, arguments: { say: "hello" } },
+			{ edge },
+		);
+
+		const taskId = taskIdIn(result);
+
+		for (const [method, params] of [
+			["tasks/get", { taskId }],
+			["tasks/get", { taskId: taskIdOf(TASK_OPERATIONS[0], newId()) }],
+			["resources/read", { uri: "skill://loopback/SKILL.md" }],
+			["server/discover", {}],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another, so that a hang names its method
+			await rpc(method, params, { edge });
+		}
+
+		expect(silent.asked).toEqual([]);
+	});
+
+	it("asks a mount for a list, and for its own tool, skill and task, each once", async () => {
+		const { part } = fixturePart();
+		const { mount, asked } = fixture(undefined, undefined, part);
+
+		const edge = deploy({}, [
+			{
+				...mount,
+				skills: { "fixing/SKILL.md": "---\nname: fixing\ndescription: Fix it.\n---\n\nFix it.\n" },
+			},
+		]);
+
+		for (const [method, params] of [
+			["tools/list", {}],
+			["skills/list", {}],
+			["resources/list", {}],
+			["tools/call", { name: FIXTURE_TOOL, arguments: { say: "hello" } }],
+			["resources/read", { uri: "skill://fixing/SKILL.md" }],
+			["tasks/get", { taskId: fixtureTaskId() }],
+		] as const) {
+			asked.length = 0;
+			// oxlint-disable-next-line no-await-in-loop -- one after another, so that each count is one method's
+			await rpc(method, params, { edge });
+			expect(asked, method).toHaveLength(1);
+		}
+	});
+
 	it("leaves out the part of a mount that can't say whom it serves, logged once, and serves the rest", async () => {
 		const inbox = await toolsOf(deploy({}));
 		const { part } = fixturePart();

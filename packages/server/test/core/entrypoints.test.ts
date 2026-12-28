@@ -13,6 +13,7 @@ import {
 	Core,
 	corePauseHook,
 	coreReadyHook,
+	coreRemovalHook,
 	forgetHook,
 	groupsOfHook,
 	jobsHook,
@@ -67,6 +68,7 @@ describe("the core's entrypoints", () => {
 			"Core",
 			"corePauseHook",
 			"coreReadyHook",
+			"coreRemovalHook",
 			"forgetHook",
 			"groupsOfHook",
 			"isPictureId",
@@ -94,8 +96,8 @@ describe("the core's entrypoints", () => {
 		}
 	});
 
-	it("name the core's readiness and pause hooks by symbols a deployment can override them by, which no binding can name", () => {
-		for (const hook of [coreReadyHook, corePauseHook]) {
+	it("name the core's readiness, pause and removal hooks by symbols a deployment can override them by, which no binding can name", () => {
+		for (const hook of [coreReadyHook, corePauseHook, coreRemovalHook]) {
 			expect(hook).toBeTypeOf("symbol");
 			expect(Object.getOwnPropertySymbols(Core.prototype)).toContain(hook);
 			expect(Object.getOwnPropertyNames(Core.prototype)).not.toContain(String(hook));
@@ -156,6 +158,7 @@ describe("the core's entrypoints", () => {
 				setPicture: true,
 				terminalAnswered: true,
 				elicitationAnswered: true,
+				groupsOf: true,
 				updateAsk: true,
 			}),
 		);

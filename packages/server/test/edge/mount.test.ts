@@ -11,7 +11,7 @@ import type { JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { createEdge, jwtGate, NoCore, NotConfigured, RetryLater } from "../../src/edge/index.ts";
-import type { Admit, EdgePorts, Mount, MountCall } from "../../src/edge/index.ts";
+import type { Access, Admit, EdgePorts, Mount, MountCall } from "../../src/edge/index.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import { createDpopKey, dpopProof } from "./dpop.ts";
 import type { DpopKey } from "./dpop.ts";
@@ -90,8 +90,41 @@ describe("a mount's paths", () => {
 				budgets: TEST_BUDGETS,
 				waitUntil: expect.any(Function),
 				core: expect.any(Function),
+				people: { list: expect.any(Function) },
 			},
 		]);
+	});
+
+	it("hands the mount who is in the caller's workspace, as the deployment names them, and asks for no one else's", async () => {
+		const { mount, calls } = fixture();
+		const asked: Array<Access> = [];
+		const ada = { id: "ada", name: "Ada", email: "ada@example.com" };
+
+		const edge = deploy(
+			{
+				people: () => ({
+					list: (access) => {
+						asked.push(access);
+
+						return Effect.succeed([ada]);
+					},
+				}),
+			},
+			[mount],
+		);
+
+		expect((await fetchEdge(AT, { headers: OWNER }, edge)).status).toBe(200);
+		// A mount that names no one asks nothing.
+		expect(asked).toEqual([]);
+
+		const [call] = calls;
+
+		if (call === undefined) {
+			throw new Error("The mount was handed no call.");
+		}
+
+		expect(await Effect.runPromise(call.people.list(call.admitted.access))).toEqual([ada]);
+		expect(asked).toEqual([call.admitted.access]);
 	});
 
 	it("answers 404 NO_ROUTE when the mount serves nobody for this caller", async () => {

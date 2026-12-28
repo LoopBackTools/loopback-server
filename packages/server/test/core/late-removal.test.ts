@@ -11,11 +11,12 @@ import { runInStore } from "../../src/core/space/object.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { rpcOf } from "../../src/edge/index.ts";
-import { CODE_TEXT, RPC_REVISION } from "../../src/log/service.ts";
+import { CallFailed, CODE_TEXT, RPC_REVISION } from "../../src/log/service.ts";
 import { coreCalls } from "../../src/rpc/calls.ts";
 import { issuedUpload, ok } from "./answered.ts";
-import { core, rawCore, TEST_CALLER } from "./binding.ts";
+import { core, hookedCore, rawCore, TEST_CALLER } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { hearRemovals } from "./heard.ts";
 import { png } from "./images.ts";
 import { drain, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 import type { Person } from "./worker.ts";
@@ -664,5 +665,69 @@ describe("a person's store registering with the workspace's", () => {
 		await core().removePerson(space, "ada");
 
 		expect(await hersIn(space)).toEqual(GONE);
+	});
+});
+
+/** What the removal of a part that never answered fails with. */
+const unanswered = (space: string) =>
+	new CallFailed({
+		error: { code: "StoreUnreachable", message: CODE_TEXT.StoreUnreachable },
+		call: "removePerson",
+		space,
+	});
+
+describe("a removal in a deployment whose cores serve more than the inbox", () => {
+	it("answers once the rest let them go too, told whom and by which number", async () => {
+		const caller = callerFor("ada");
+		const heard: Array<object> = [];
+		await core().Session_whoami(caller, {});
+
+		hearRemovals(caller.space, (person, removal) =>
+			Effect.sync(() => {
+				heard.push({ person, removal });
+			}),
+		);
+
+		expect(await hookedCore().removePerson(caller.space, "ada", { removal: 4 })).toMatchObject({
+			ok: true,
+		});
+		expect(heard).toEqual([{ person: "ada", removal: { removal: 4 } }]);
+	});
+
+	it("fails while the rest fail, though the inbox let them go, and the next goes through all", async () => {
+		const caller = callerFor("ada");
+		let tries = 0;
+		await core().Session_whoami(caller, {});
+
+		hearRemovals(caller.space, () =>
+			Effect.suspend(() => {
+				tries += 1;
+
+				return tries === 1 ? Effect.die(unanswered(caller.space)) : Effect.void;
+			}),
+		);
+
+		const remove = async (removal: number) =>
+			hookedCore().removePerson(caller.space, "ada", { removal });
+
+		expect(await remove(1)).toMatchObject({ ok: false, error: { code: "StoreUnreachable" } });
+		// Said again by the same number, it is over for the inbox, and says by which a host goes on.
+		expect(await remove(1)).toMatchObject({
+			ok: false,
+			error: { code: "RemovalLate", standing: 1 },
+		});
+		expect(await remove(2)).toMatchObject({ ok: true });
+		expect(tries).toBe(3);
+	});
+
+	it("answers that a part may still be at it before that another came late", async () => {
+		const space = crypto.randomUUID();
+		await core().Session_whoami(callerFor("ada", space), {});
+		await core().removePerson(space, "ada", { removal: 5 });
+		hearRemovals(space, () => Effect.die(unanswered(space)));
+
+		expect(await hookedCore().removePerson(space, "ada", { removal: 5 })).toMatchObject({
+			error: { code: "StoreUnreachable" },
+		});
 	});
 });

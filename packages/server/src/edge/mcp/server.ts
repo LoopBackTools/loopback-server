@@ -902,14 +902,14 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 	);
 
 	// `callOf` makes `asked`'s call, from the request as the runtime handed it to the edge, and
-	// `partsOf` the parts its caller is served: each is asked once the request's body is in, so a caller
+	// `partsOf` the parts its caller is served of those its body needs: each is asked once the body is in, so a caller
 	// whose credential ran out meanwhile is refused at the request, with the 401 that sends an MCP
 	// client to sign in again, where a tool's refusal would only be read by its agent.
 	return async (
 		asked: Request,
 		callOf: () => McpCall,
 		refused: Refusal | undefined,
-		partsOf: () => Promise<ReadonlyArray<ServedPart>>,
+		partsOf: (body: Schema.Json | undefined) => Promise<ReadonlyArray<ServedPart>>,
 	): Promise<Response> => {
 		const taken = await takeIn(asked, budgets.bodyMs);
 
@@ -934,7 +934,7 @@ export const mcpOf = (budgets: Budgets, mounts: McpMounts) => {
 			return new Response(null, { status: 202 });
 		}
 
-		const parts = await partsOf();
+		const parts = await partsOf(body);
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		const ended = new AbortController();
 		const outlet = outletOf();

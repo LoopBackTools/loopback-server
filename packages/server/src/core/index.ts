@@ -22,6 +22,13 @@ export { coreReadyHook } from "./core.ts";
  */
 export { corePauseHook } from "./core.ts";
 
+/**
+ * The hook a deployment's subclass of `Core` overrides to remove a person from what it serves beside the
+ * inbox, inside the same `removePerson` call: as
+ * `protected override [coreRemovalHook](space, person, removal)`, an Effect as `coreReadyHook`'s is.
+ */
+export { coreRemovalHook } from "./core.ts";
+
 export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/events.ts";
 
 export { Attention, AttentionUnavailable } from "./domain/attention.ts";

@@ -976,7 +976,10 @@ A mount may say five things more, each left out by one that has no need of it:
 
 **Whom a mount serves may be asked elsewhere,** as of a service that holds a switch, so `serves` may answer
 with a promise. The edge asks once for each request and keeps the answer for no one else. Only `true` lets
-the caller in. On `/mcp` it asks `offers` first, and `serves` only of a caller the mount offers its part. What
+the caller in. On `/mcp` it asks `offers` first, and `serves` only of a caller the mount offers its part, and
+only for a request that needs that part (`src/edge/mcp/needs.ts`): a list, a call of one of its own tools,
+skills or tasks, and a connection's start where it declares an extension. So a switch that is slow to answer
+holds up no call of the inbox's or of another mount's. What
 `serves` throws is a failure at the mount's paths, never the answer for a caller it doesn't serve; on `/mcp`
 it is logged, and the caller has every other part.
 
@@ -984,9 +987,11 @@ The edge reads a mount's `cores`, `serves`, `offers` and `opens` from the enviro
 request first needs them, and the mount is handed the caller's call alone (`MountCall`), never the environment: who the
 gate let in and until when; the request's id, which a line the mount writes of the request names, as
 the incident its caller is told does; `waitUntil`; the deployment's budgets, so a call to its paths
-waits as long as its part's calls do and the mount reads no setting of its own; and `core()`, the core
+waits as long as its part's calls do and the mount reads no setting of its own; `core()`, the core
 of the caller's workspace, which looks at the end of their credential as every call of the edge's own
-does ("While the credential lasts").
+does ("While the credential lasts"); and `people`, who is in that workspace by the deployment's own word,
+which looks too, for a mount whose core knows people by their ids alone. Which groups someone is in is
+the inbox's core's to say, to another core of the deployment's (`CoreRpc.groupsOf`).
 
 A `MountServed` is the `fetch` that answers the caller's requests to the mount's paths, and `mcp`, the
 mount's part of the MCP server, a `McpPart`. `createEdge` refuses, `NotConfigured`, two mounts of one
@@ -1479,7 +1484,11 @@ than the inbox runs its own readiness inside the same call: its subclass of `Cor
 `[coreReadyHook](space)`, a symbol no binding can name, whose Effect fails only by dying. It passes
 the host's pauses on the same way, by `[corePauseHook](space, said, revision)`, run inside `pause`
 once this core's stores took the words: one that dies fails the call, and the host says the words
-again, which is safe at the same revision (`packages/messages/test/edge/mount.test.ts`).
+again, which is safe at the same revision (`packages/messages/test/edge/mount.test.ts`). And it
+removes a person from the rest by `[coreRemovalHook](space, person, removal)`, run beside this core's
+own removal inside `removePerson`, each to its end: the call answers once both are over, and fails
+where either did, one that may still be at it before one that came late
+(`test/core/late-removal.test.ts`).
 
 **Every call answers what it came to, never a throw.** The runtime ends a JS RPC session only once
 its caller lets go of it: a returned value keeps the callee's invocation open until then, and a

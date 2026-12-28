@@ -58,6 +58,7 @@ import { WAIT_TASK_KEEP_MS } from "../domain/limits.ts";
 import { checkBoard } from "../domain/rules.ts";
 import { EVENTS, MESSAGES_CORE } from "../log/index.ts";
 import {
+	onPeople,
 	Beside,
 	Lapses,
 	LIVE_PATH,
@@ -697,10 +698,17 @@ const removePerson = Effect.fn("MessagesCore.removePerson")(function* (
  * Keeps the host's words `said` on the workspace `space`'s people, of the revision `revision`
  * (docs/messages.md, "Counting and pausing"): in the workspace's directory first, then on every board
  * it knew as it kept them. A board it didn't hears the word on a person as it tells of them. Running it
- * again, as after a board that didn't answer, says the same again.
+ * again, as after a board that didn't answer, says the same again. A word on a kind of work is passed
+ * over (`onPeople`).
  */
-const pause = (space: string, said: ReadonlyArray<PauseWord>, revision: number) =>
+const pause = (space: string, words: ReadonlyArray<PauseWord>, revision: number) =>
 	Effect.gen(function* () {
+		const said = onPeople(words);
+
+		if (said.length === 0) {
+			return;
+		}
+
 		const known = yield* inDirectory(space, "keepWords", { said, revision });
 
 		yield* everyOf(known, (board) =>

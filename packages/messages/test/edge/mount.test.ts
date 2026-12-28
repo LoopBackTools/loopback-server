@@ -5,7 +5,8 @@ import { env, exports } from "cloudflare:workers";
 import { Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MessagesCore } from "../../src/core/index.ts";
-import { MESSAGES_TOOLS } from "../../src/edge/index.ts";
+import { MESSAGES_TOOLS, messagesCoreOf } from "../../src/edge/index.ts";
+import { messagesCalls } from "../../src/rpc/index.ts";
 import {
 	callTool,
 	closeMcp,
@@ -312,5 +313,27 @@ describe("a workspace's readiness as a host builds it, with Messages", () => {
 
 		await inbox.pause("default", [{ person: "ada", pause: null }], 1_000_002);
 		expect(await opening()).toMatchObject({ thread: expect.any(String) });
+
+		// A word on a kind of work is no word on anybody.
+		await inbox.pause(
+			"default",
+			[{ stops: "adding", pause: { until: null, status: 402, ...refusal } }],
+			1_000_003,
+		);
+		expect(await opening()).toMatchObject({ thread: expect.any(String) });
+	});
+
+	it("removes a person from the workspace's Messages inside the inbox core's removal, by the same number", async () => {
+		const inbox = coreCalls(rpcOf(env.HOOKED_CORE), control);
+		const messages = messagesCalls(messagesCoreOf(env.MESSAGES_CORE), control);
+		const space = `space-${crypto.randomUUID()}`;
+
+		await inbox.removePerson(space, "ada", { removal: 3 });
+
+		// Over for Messages by that number, and so not by a higher one.
+		await expect(messages.removePerson(space, "ada", { removal: 3 })).rejects.toMatchObject({
+			error: { code: "RemovalLate", standing: 3 },
+		});
+		await expect(messages.removePerson(space, "ada", { removal: 4 })).resolves.toBeUndefined();
 	});
 });

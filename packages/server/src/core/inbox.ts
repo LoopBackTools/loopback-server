@@ -34,7 +34,7 @@ import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
 import { ASK_UNAVAILABLE, AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
 import { fileKey, Files, PART_BYTES } from "./files.ts";
-import { CORE_EVENTS_PATH, MAX_BODY_MS } from "../rpc/types.ts";
+import { CORE_EVENTS_PATH, MAX_BODY_MS, onPeople } from "../rpc/types.ts";
 import type {
 	Answer,
 	AskSearch,
@@ -1073,6 +1073,14 @@ export const attention = Effect.fn("Inbox.attention")(function* (space: string, 
 	return turn;
 });
 
+/**
+ * The groups a person is in in a space (`CoreCalls.groupsOf`), as the workspace's own store holds them: no
+ * person's store is reached, so asking makes none.
+ */
+export const groupsOf = Effect.fn("Inbox.groupsOf")(function* (space: string, person: string) {
+	return yield* (yield* Spaces).workspace(space, { id: person, groups: [] }).groupsOf(person);
+});
+
 /** How many of a workspace's people's stores a host's words are said to at once. */
 const TELLING = 16;
 
@@ -1081,7 +1089,8 @@ const TELLING = 16;
  * keeps them, and then each person's store that there is takes its own. Every one is tried, so one that
  * can't be reached holds back no other, and then the call fails as it did. None is made, nor made to
  * learn whose it is: one being erased, with its person or its workspace, has no asks to pause, and one
- * that stopped as it registered takes the last word as it registers again.
+ * that stopped as it registered takes the last word as it registers again. The words on a kind of work
+ * are for the products beside the inbox (`WorkStop`), and passed over.
  */
 export const pause = Effect.fn("Inbox.pause")(function* (
 	space: string,
@@ -1089,8 +1098,9 @@ export const pause = Effect.fn("Inbox.pause")(function* (
 	revision: number,
 ) {
 	const spaces = yield* Spaces;
-	const { tell, older } = yield* spaces.workspace(space, NO_READER).setPauses(said, revision);
-	const words = new Map(said.map(({ person, pause: word }) => [person, word]));
+	const people = onPeople(said);
+	const { tell, older } = yield* spaces.workspace(space, NO_READER).setPauses(people, revision);
+	const words = new Map(people.map(({ person, pause: word }) => [person, word]));
 
 	const told = yield* Effect.forEach(
 		tell,

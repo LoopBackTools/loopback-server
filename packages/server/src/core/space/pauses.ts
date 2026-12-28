@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { SpacePaused } from "../domain/errors.ts";
-import type { KeptWord, Pause, PauseWord, Span } from "../domain/pause.ts";
+import type { KeptWord, Pause, PersonPause, Span } from "../domain/pause.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import { stored } from "./storage.ts";
 
@@ -161,7 +161,7 @@ export class PauseWords extends Context.Service<
 		 * Keeps a word: true when it was taken, and false for one earlier than the last. One of the last
 		 * one's revision is it, said again.
 		 */
-		readonly keep: (word: PauseWord, revision: number) => Effect.Effect<boolean>;
+		readonly keep: (word: PersonPause, revision: number) => Effect.Effect<boolean>;
 		/** The last word on a person, if there has been one. */
 		readonly of: (person: string) => Effect.Effect<KeptWord | null>;
 		/** The people the inboxes haven't been told the last word on, as one that failed left them. */

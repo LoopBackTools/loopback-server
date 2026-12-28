@@ -89,20 +89,21 @@ type HostPositions<Older, Newer extends HostCall> =
 
 // The check can fail: a gap the list leaves out is found, and so is a call it names that isn't one.
 // @ts-expect-error A core without `attention` lacks it, which this list doesn't name.
-const undeclared: NewerThan<Omit<CoreRpc0114, "attention">, never> = true;
+const undeclared: NewerThan<Omit<CoreRpc0114, "attention">, "groupsOf"> = true;
 
 // @ts-expect-error The 0.11.4 core has `pause`, which this list names as newer.
 const misnamed: NewerThan<CoreRpc0114, "pause"> = true;
 
 /**
- * Every host call is one the 0.11.4 core has, so the list of those newer than it is empty. That core
+ * Every host call but `groupsOf` is one the 0.11.4 core has. That core
  * reads `rpc` where a removal's number now stands, as its third argument: it reads an object there as
- * no revision, so it removes them by no number and answers as it answers a caller that names none.
+ * no revision, so it removes them by no number and answers as it answers a caller that names none. Nor does
+ * its `pause` know a word on a kind of work, which it refuses.
  */
-const positions0114: HostPositions<CoreRpc0114, never> = {
+const positions0114: HostPositions<CoreRpc0114, "groupsOf"> = {
 	erase: true,
 	removePerson: 2,
-	pause: true,
+	pause: 1,
 	attention: true,
 	ready: true,
 	edgeBuild: true,
@@ -188,6 +189,7 @@ const results: AnswersResults<Core> = {
 	removePerson: true,
 	pause: true,
 	attention: true,
+	groupsOf: true,
 	ready: true,
 	edgeBuild: true,
 	setPicture: true,

@@ -50,6 +50,7 @@ import { Files } from "./files.ts";
 import {
 	archive,
 	attention,
+	groupsOf,
 	connect,
 	createGroup,
 	edgeBuild,
@@ -188,6 +189,38 @@ export const coreReadyHook: unique symbol = Symbol("Core.ready");
  * says the words again, which says the same again to both.
  */
 export const corePauseHook: unique symbol = Symbol("Core.pause");
+
+/**
+ * The hook a deployment's subclass of `Core` overrides to remove a person from what it serves beside the
+ * inbox, inside the same call (`removePerson`), named by a symbol, as `coreReadyHook` is. Overridden as
+ * `protected override [coreRemovalHook](space, person, removal)`, its Effect needs no service and fails
+ * only by dying, answered as `coreReadyHook`'s is, a removal that came late (`RemovalLate`) among them.
+ * It runs beside the core's own removal, each to its end, so neither waits for the other or is stopped by
+ * its failure, and the call answers once both are over.
+ */
+export const coreRemovalHook: unique symbol = Symbol("Core.removal");
+
+/**
+ * Runs both halves of a removal at once, each to its end, and fails as they did. One that came late is
+ * answered only where nothing died, as its host asks again by a higher number at once, where a store that
+ * never answered may still be at it.
+ */
+const eachToItsEnd = <R>(
+	own: Effect.Effect<void, RemovalLate, R>,
+	beside: Effect.Effect<void>,
+): Effect.Effect<void, RemovalLate, R> =>
+	Effect.gen(function* () {
+		const exits = yield* Effect.all([Effect.exit(own), Effect.exit(beside)], {
+			concurrency: "unbounded",
+		});
+
+		const failed = exits.filter(Exit.isFailure);
+		const first = failed.find(({ cause }) => Cause.hasDies(cause)) ?? failed[0];
+
+		if (first !== undefined) {
+			return yield* first;
+		}
+	});
 
 /**
  * Whether a call died only of stores that never answered (`SpaceUnreachable`), the core's call to
@@ -372,6 +405,18 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		_space: string,
 		_said: ReadonlyArray<PauseWord>,
 		_revision: number,
+	): Effect.Effect<void> {
+		return Effect.void;
+	}
+
+	/**
+	 * What a deployment removes of a person beside the inbox, inside `removePerson`: nothing, unless a
+	 * subclass overrides it (`coreRemovalHook`).
+	 */
+	protected [coreRemovalHook](
+		_space: string,
+		_person: string,
+		_removal: Removal | undefined,
 	): Effect.Effect<void> {
 		return Effect.void;
 	}
@@ -671,7 +716,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#result(
 			"removePerson",
 			space,
-			removePerson(space, person, removalNamed(removal)),
+			Effect.suspend(() =>
+				eachToItsEnd(
+					removePerson(space, person, removalNamed(removal)),
+					this[coreRemovalHook](space, person, removal),
+				),
+			),
 			removalBug(removal),
 		);
 	}
@@ -686,6 +736,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	attention(space: string, person: string) {
 		return this.#result("attention", space, attention(space, person));
+	}
+
+	groupsOf(space: string, person: string) {
+		return this.#result("groupsOf", space, groupsOf(space, person));
 	}
 
 	async revision() {

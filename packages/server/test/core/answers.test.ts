@@ -305,6 +305,10 @@ const ROWS: Rows = {
 		code: "StoreUnreachable",
 		call: (core, space, rpc) => core.attention(space, "ada", rpc),
 	},
+	groupsOf: {
+		code: "StoreUnreachable",
+		call: (core, space, rpc) => core.groupsOf(space, "ada", rpc),
+	},
 	ready: { code: "StoreUnreachable", call: (core, space, rpc) => core.ready(space, rpc) },
 	edgeBuild: {
 		code: "StoreUnreachable",

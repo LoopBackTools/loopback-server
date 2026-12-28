@@ -9,7 +9,7 @@ import { TOOL_NAMES } from "./generated/mcp.gen.ts";
 import { TASKS_EXTENSION_ID } from "./generated/mcp-runtime.gen.ts";
 import type { TasksExtension, TaskStore } from "./generated/mcp-runtime.gen.ts";
 import type { Looking } from "./looking.ts";
-import type { Access, Admitted, EdgeEnv, RequestScope } from "./ports.ts";
+import type { Access, Admitted, EdgeEnv, People, RequestScope } from "./ports.ts";
 import { NotConfigured } from "./problems.ts";
 
 /**
@@ -115,8 +115,9 @@ export interface Mount<E extends EdgeEnv, Core extends MountMethods<Core> = obje
 	 *
 	 * It is asked once for each request, for its caller, and may answer later, as one that asks a service
 	 * does: the request waits for it. Only `true` serves them. On `/mcp` it is asked only of a caller the
-	 * mount offers its tools and skills (`offers`). What it throws is answered at the mount's paths as what
-	 * a route throws; on `/mcp` it is logged, and the caller is served the rest without the mount's part.
+	 * mount offers its tools and skills (`offers`), and only for a request that needs its part (`needs` in
+	 * ./mcp/needs.ts): a list, or a call of its own, and never a call of another's. What it throws is
+	 * answered at the mount's paths as what a route throws; on `/mcp` it is logged, and the caller is served the rest without the mount's part.
 	 */
 	readonly serves?: (env: E) => (admitted: Admitted) => boolean | Promise<boolean>;
 	/**
@@ -206,6 +207,12 @@ export interface MountCall<Core extends MountMethods<Core>> extends RequestScope
 	 * it gives are refused, with the edge's own 401, once the caller's credential has run out.
 	 */
 	readonly core: () => Promise<Looking<Core>>;
+	/**
+	 * Who is in the caller's workspace, by the deployment's own word (`EdgePorts.people`), as the edge's
+	 * own calls read it: a mount whose core knows people by their ids alone names them from it. It looks
+	 * too, as the core does.
+	 */
+	readonly people: Looking<People>;
 }
 
 /** What a mount serves one caller: its paths, and its part of the MCP server. */

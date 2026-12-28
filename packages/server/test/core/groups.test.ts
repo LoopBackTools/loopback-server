@@ -174,6 +174,26 @@ describe("a workspace's groups", () => {
 		expect(read.status === 200 && read.body.audience).not.toHaveProperty("people");
 	});
 
+	it("tells a host which groups someone is in, and none of someone in none, not known, or removed, making no store of theirs", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space, "owner");
+		await core().Session_whoami(callerFor("ada", space), {});
+		const ids = [(await made(owner, "Backend")).id, (await made(owner, "Design")).id].toSorted();
+		await made(owner, "Nobody's");
+
+		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- one group after another, as an owner fills them
+			await fill(owner, id, ["ada"]);
+		}
+
+		expect(await core().groupsOf(space, "ada")).toEqual(ids);
+		expect(await core().groupsOf(space, "owner")).toEqual([]);
+		expect(await core().groupsOf(space, "nobody")).toEqual([]);
+
+		await core().removePerson(space, "ada");
+		expect(await core().groupsOf(space, "ada")).toEqual([]);
+	});
+
 	it("refuses each operation that deletes or moves authority to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space, "owner");

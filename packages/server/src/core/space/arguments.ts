@@ -19,7 +19,7 @@ import {
 	UploadType,
 } from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
-import { Pause, PauseWord } from "../domain/pause.ts";
+import { Pause, PersonPause } from "../domain/pause.ts";
 import { PEER_NAME_MAX } from "../domain/room.ts";
 import { Outdated } from "../../restart.ts";
 import { read } from "./read.ts";
@@ -193,8 +193,9 @@ const taking = {
 	findUpload: Schema.Tuple([Id]),
 	issueTicket: Schema.Tuple([Id, Until]),
 	register: Schema.Tuple([Id]),
-	setPauses: Schema.Tuple([Schema.Array(PauseWord), Count]),
+	setPauses: Schema.Tuple([Schema.Array(PersonPause), Count]),
 	people: Schema.Tuple([]),
+	groupsOf: Schema.Tuple([Id]),
 	holds: Schema.Tuple([Id]),
 	ready: Schema.Tuple([]),
 	edgeBuild: Schema.Tuple([Schema.String]),
