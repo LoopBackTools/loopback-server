@@ -148,13 +148,46 @@ const typeOf = (error: Error): string => {
 	return Predicate.isString(type) && IDENTIFIER.test(type) ? type : OTHER;
 };
 
-/** A stack's first line: the type, and the message its class declares, if it declares one. */
+/**
+ * What the runtime itself says as it refuses or resets something, as its source and Cloudflare's docs
+ * have it. Its errors have no class of ours to declare a message, and one type stands for several.
+ */
+const RUNTIME_SAYS: ReadonlyArray<string> = [
+	"You have exceeded the number of active timeouts you may set.",
+	"Durable Object is overloaded. Too many requests queued.",
+	"Durable Object is overloaded. Too much data queued.",
+	"Durable Object is overloaded. Requests queued for too long.",
+	"Durable Object is overloaded. Too many requests for the same object within a 10 second window.",
+	"Your account is generating too much load on Durable Objects.",
+	"Your account is doing too many concurrent storage operations.",
+	"Durable Object reset because its code was updated.",
+	"Durable Object storage operation exceeded timeout which caused object to be reset.",
+	"Durable Object's isolate exceeded its memory limit",
+];
+
+/**
+ * The message a line may hold: the one the error's class declares, or the runtime's own sentence that
+ * the error's message begins with. That sentence is written from the list and never from the error, so
+ * whatever stands after it, or whoever made the error, nothing a person wrote gets in.
+ */
+const messageOf = (cause: Error): string | undefined => {
+	const { message }: { readonly message: unknown } = cause;
+
+	return (
+		safeMessage(cause) ??
+		(Predicate.isString(message)
+			? RUNTIME_SAYS.find((sentence) => message.startsWith(sentence))
+			: undefined)
+	);
+};
+
+/** A stack's first line: the type, and the message that's safe, if one is (`messageOf`). */
 const headingOf = (cause: unknown): string => {
 	if (!(cause instanceof Error)) {
 		return OTHER;
 	}
 
-	const message = safeMessage(cause);
+	const message = messageOf(cause);
 
 	return message === undefined ? typeOf(cause) : `${typeOf(cause)}: ${message}`;
 };
@@ -230,7 +263,7 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 		return { "exception.type": OTHER, ...counted };
 	}
 
-	const message = safeMessage(original);
+	const message = messageOf(original);
 
 	const typed = { "exception.type": typeOf(original) };
 	const told = message === undefined ? typed : { ...typed, "exception.message": message };
@@ -243,6 +276,7 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
  *
  * - An error whose own class declares its message as `SafeMessage` keeps that text, never the
  *   error's own `message`, with its type and stack.
+ * - An error whose message begins with a sentence of the runtime's own keeps that sentence.
  * - Any other error keeps its type and stack, and never its message, nor a cause's: its stack's
  *   heading is rebuilt with the type alone.
  * - A stack keeps only its frames, each cut to its file, line and column, since no line of it can be

@@ -2,7 +2,8 @@
  * Declares an error class's message: fixed English with no content, so nothing a person or agent
  * wrote, no key and no sign-in link. A line writes that text as the message of an error of the
  * class. For any other error it writes only the type and the frames, since a foreign error (D1,
- * Drizzle, `JSON.parse`, a fetch) can quote what someone wrote in its message.
+ * Drizzle, `JSON.parse`, a fetch) can quote what someone wrote in its message. The one exception is a
+ * sentence of the runtime's own that a line knows (`RUNTIME_SAYS` in `line.ts`).
  *
  *     class StoreGone extends Data.TaggedError("StoreGone") {
  *       static readonly [SafeMessage] = "The store is gone.";

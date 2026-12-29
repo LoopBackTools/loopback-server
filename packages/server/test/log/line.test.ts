@@ -447,6 +447,37 @@ describe("a safe error's message", () => {
 	});
 });
 
+describe("an error of the runtime's own", () => {
+	const TIMERS = "You have exceeded the number of active timeouts you may set.";
+
+	it("keeps the runtime's sentence, and nothing that stands after it", () => {
+		const error = new DOMException(
+			`${TIMERS} max active timeouts: 10000, someone's words`,
+			"QuotaExceededError",
+		);
+
+		const exception = exceptionOf(error);
+		expect(exception["exception.type"]).toBe("QuotaExceededError");
+		expect(exception["exception.message"]).toBe(TIMERS);
+		expect(exception["exception.stacktrace"]?.split("\n")[0]).toBe(`QuotaExceededError: ${TIMERS}`);
+		expect(JSON.stringify(exception)).not.toContain("someone's words");
+	});
+
+	it("isn't one whose message is no text, which keeps its type and its frames all the same", () => {
+		const exception = exceptionOf(Object.assign(new TypeError("before"), { message: 7 }));
+		expect(exception["exception.type"]).toBe("TypeError");
+		expect(exception).not.toHaveProperty("exception.message");
+		expect(exception["exception.stacktrace"]?.split("\n")[0]).toBe("TypeError");
+		expect(exception["exception.stacktrace"]).toContain("line.test.ts");
+	});
+
+	it("isn't one that only quotes such a sentence, or whose words nobody listed", () => {
+		for (const message of [`someone wrote: ${TIMERS}`, "someone's words", ""]) {
+			expect(exceptionOf(new Error(message))).not.toHaveProperty("exception.message");
+		}
+	});
+});
+
 describe("a line", () => {
 	it("writes service.name, service.version, event and message, and no level key", () => {
 		const line = lineOf(SERVICE, "info", "core.call_died", "A call died", {
