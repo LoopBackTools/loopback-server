@@ -36,9 +36,9 @@ minimumReleaseAgeExclude:
   - "typespec-http-mcp" # our own package, kept
 
 # tar's advisories fixed only in tar 8. tar comes in only through the TypeSpec compiler, which uses it to
-# unpack packages for `tsp install` and `tsp init`, never run here. It asks for tar ^7.5.22, in 1.18.0,
-# its latest, and in its newest 1.19 preview, and its CLI imports `tar/extract`, which tar 8 no longer exports.
-# Drop these once a TypeSpec release takes tar 8.
+# unpack packages for `tsp install` and `tsp init`, never run here. TypeSpec 1.19 takes tar 8, and
+# comes with versioning and streams 0.89, which typespec-http-zod and typespec-openapi-document don't take
+# yet. Drop these with the move to it, once both do.
 #
 # minimatch's advisories fixed only in minimatch 11. minimatch 10 comes in only through archunit, which
 # the architecture tests use: it asks for minimatch ^10, in 2.5.5, its latest, and calls
@@ -51,6 +51,10 @@ minimumReleaseAgeExclude:
 auditConfig:
   ignoreGhsas:
     - GHSA-9239-v992-p74f
+    - GHSA-hjrx-998g-jwmr
+    - GHSA-9pfw-68pj-348w
+    - GHSA-2h56-6pjq-xv8m
+    - GHSA-5vw7-xqq4-x9hg
     - GHSA-c859-jr93-m5j4
     - GHSA-g3hv-75wg-m249
     - GHSA-25mm-r35j-6hgm
