@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.14.6] - Unreleased
+
+Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
+cores' RPC at revision 2. A deployment on 0.14.5 has nothing to set, and its edge serves cores on 0.14.5 as they
+are.
+
+- **A core may serve more than the inbox and Messages, and is still told once.** `coreRemovalHook`, beside
+  `corePauseHook`, hears of a person who is removed, so one call takes them out of every product in that core. It
+  answers once each has, and fails where any did.
+- **A host may stop a kind of work, and not only a person.** A word of `pause` may name what stops for everyone in
+  a workspace. The inbox and Messages have no such kind, and pass it over. `PauseWord` is now either: whoever reads
+  the words on people alone takes them from `onPeople`.
+- **A product beside the inbox can ask which groups a person is in,** with `CoreRpc.groupsOf`, and a mount who is in
+  the workspace, with `people` of its request.
+- **A slow mount holds up nobody else.** On `/mcp`, a mount is asked whom it serves only for a request that needs
+  its part.
+- **A log line says why the runtime refused something.** Where an error of the runtime's begins with a sentence we
+  know, the line has that sentence, written from our own list and never from the error.
+
 ## [0.14.5] - 2026-12-29
 
 Loopback's contract is unchanged, at revision 6, Messages' at revision 2, Connect's at revision 1, and the
